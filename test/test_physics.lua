@@ -22,13 +22,30 @@ run_test("pico-8 map builtin is not shadowed", function()
  assert_eq(type(map), "function", "map builtin must remain a function")
 end)
 
-run_test("init_physics spawns 1 centered cluster", function()
+run_test("init_physics spawns 3-4 varied clusters within bounds", function()
  init_physics()
- assert_eq(#clusters, 1)
- assert_eq(clusters[1].x, 64)
- assert_eq(clusters[1].y, 64)
- assert_eq(clusters[1].r, cfg.default_r)
- assert_eq(clusters[1].temp, cfg.default_temp)
+ assert_eq(#clusters, #cfg.cluster_seeds)
+ assert_true(#clusters >= 3 and #clusters <= 4, "must spawn 3-4 clusters")
+
+ local radii = {}
+ local temps = {}
+ local distinct_r = 0
+ local distinct_t = 0
+ for c in all(clusters) do
+  if not radii[c.r] then
+   radii[c.r] = true
+   distinct_r += 1
+  end
+  if not temps[c.temp] then
+   temps[c.temp] = true
+   distinct_t += 1
+  end
+  assert_true(c.x >= cfg.min_x + c.r and c.x <= cfg.max_x - c.r, "seed x in bounds")
+  assert_true(c.y >= cfg.min_y + c.r and c.y <= cfg.max_y - c.r, "seed y in bounds")
+ end
+
+ assert_true(distinct_r >= 2, "must have varied radii")
+ assert_true(distinct_t >= 2, "must have varied starting temps")
 end)
 
 run_test("heating zone increases temp and clamps at 1", function()
@@ -121,4 +138,72 @@ run_test("900-tick thermal cycle rises, cools, and stays in bounds", function()
  assert_true(max_temp_seen > 0.7, "must heat above 0.7")
  assert_true(min_y_seen <= cfg.cool_zone_y, "must reach top cooling zone")
  assert_true(min_temp_seen < 0.3, "must cool below 0.3")
+end)
+
+run_test("safe_dist avoids fixed-point overflow at max screen separation", function()
+ assert_near(safe_dist(3, 4), 5, 0.01)
+ assert_eq(safe_dist(0, 0), 0)
+
+ local d127 = safe_dist(127, 127)
+ assert_true(d127 > 0, "max screen dist must stay positive")
+ assert_near(d127, 179.605, 0.05)
+
+ local d128 = safe_dist(128, 128)
+ assert_true(d128 > 0, "128x128 dist must stay positive")
+ assert_near(d128, 181.019, 0.05)
+end)
+
+run_test("repel_pair separates overlapping clusters symmetrically", function()
+ local a = make_cluster(60, 64, 12, 0.5)
+ local b = make_cluster(70, 64, 12, 0.5)
+ repel_pair(a, b)
+ assert_true(a.vx < 0, "left cluster pushed left")
+ assert_true(b.vx > 0, "right cluster pushed right")
+ assert_near(a.vx, -b.vx, 0.0005, "symmetric horizontal repulsion")
+ assert_eq(a.vy, 0)
+ assert_eq(b.vy, 0)
+end)
+
+run_test("repel_pair does not push distant clusters or overflow", function()
+ local a = make_cluster(0, 0, 12, 0.5)
+ local b = make_cluster(127, 127, 12, 0.5)
+ repel_pair(a, b)
+ assert_eq(a.vx, 0)
+ assert_eq(a.vy, 0)
+ assert_eq(b.vx, 0)
+ assert_eq(b.vy, 0)
+end)
+
+run_test("repel_pair handles coincident anchors safely", function()
+ local a = make_cluster(64, 64, 12, 0.5)
+ local b = make_cluster(64, 64, 12, 0.5)
+ repel_pair(a, b)
+ assert_true(a.vx < 0, "coincident left push")
+ assert_true(b.vx > 0, "coincident right push")
+end)
+
+run_test("multi-cluster 600-tick simulation stays bounded and wanders", function()
+ init_physics()
+ local init_x = {}
+ local moved_x = {}
+ for i, c in ipairs(clusters) do
+  init_x[i] = c.x
+  moved_x[i] = false
+ end
+
+ for t = 1, 600 do
+  update_physics()
+  for i, c in ipairs(clusters) do
+   assert_true(c.x >= cfg.min_x + c.r and c.x <= cfg.max_x - c.r, "x in bounds")
+   assert_true(c.y >= cfg.min_y + c.r and c.y <= cfg.max_y - c.r, "y in bounds")
+   assert_true(c.temp >= 0 and c.temp <= 1, "temp in [0, 1]")
+   if abs(c.x - init_x[i]) > 0.5 then
+    moved_x[i] = true
+   end
+  end
+ end
+
+ for i = 1, #clusters do
+  assert_true(moved_x[i], "cluster must drift horizontally")
+ end
 end)

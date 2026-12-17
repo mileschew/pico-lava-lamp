@@ -1,21 +1,64 @@
 -- physics: thermal clusters and simulation
 clusters = {}
 
-function make_cluster(x, y, r, temp)
+function make_cluster(x, y, r, temp, phase)
  return {
   x = x,
   y = y,
   vx = 0,
   vy = 0,
   r = r or cfg.default_r,
-  temp = temp != nil and temp or cfg.default_temp
+  temp = temp != nil and temp or cfg.default_temp,
+  phase = phase or 0
  }
 end
 
 function init_physics()
- clusters = {
-  make_cluster(64, 64, cfg.default_r, cfg.default_temp)
- }
+ clusters = {}
+ for s in all(cfg.cluster_seeds) do
+  add(clusters, make_cluster(s.x, s.y, s.r, s.temp, s.phase))
+ end
+end
+
+function safe_dist(dx, dy)
+ local s = cfg.dist_scale
+ local sx = dx / s
+ local sy = dy / s
+ return sqrt(sx * sx + sy * sy) * s
+end
+
+function repel_pair(a, b)
+ local dx = b.x - a.x
+ local dy = b.y - a.y
+ local min_dist = (a.r + b.r) * cfg.repel_margin
+ local dist = safe_dist(dx, dy)
+ if dist >= min_dist then return end
+
+ local nx, ny, force
+ if dist < 0.01 then
+  nx, ny = 1, 0
+  force = cfg.repel_strength
+ else
+  nx = dx / dist
+  ny = dy / dist
+  force = ((min_dist - dist) / min_dist) * cfg.repel_strength
+ end
+
+ local fx = nx * force
+ local fy = ny * force
+ a.vx -= fx
+ a.vy -= fy
+ b.vx += fx
+ b.vy += fy
+end
+
+function apply_repulsion(list)
+ local n = #list
+ for i = 1, n - 1 do
+  for j = i + 1, n do
+   repel_pair(list[i], list[j])
+  end
+ end
 end
 
 function update_cluster_temp(c)
@@ -28,6 +71,8 @@ function update_cluster_temp(c)
 end
 
 function update_cluster_motion(c)
+ c.phase = (c.phase + cfg.wander_speed) % 1
+ c.vx += cos(c.phase) * cfg.wander_force
  c.vy += cfg.gravity - c.temp * cfg.buoyancy_scale
  c.vx *= cfg.drag
  c.vy *= cfg.drag
@@ -65,6 +110,7 @@ function update_cluster(c)
 end
 
 function update_physics()
+ apply_repulsion(clusters)
  for c in all(clusters) do
   update_cluster(c)
  end

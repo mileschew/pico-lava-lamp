@@ -26,6 +26,11 @@ cfg = {
  buoyancy_scale = 0.04, -- neutral buoyancy at temp = 0.5
  drag = 0.96,           -- heavy viscous fluid drag per tick
  wall_damping = 0,      -- absorb impact velocity (no snappy bounce)
+ wander_speed = 0.002,  -- phase turns per 30fps tick (~16.7s period)
+ wander_force = 0.003,  -- gentle horizontal acceleration per tick
+ repel_margin = 1.0,    -- multiplier on (r1 + r2) where soft repulsion begins
+ repel_strength = 0.02, -- mild anchor-to-anchor push at full overlap
+ dist_scale = 4,        -- divisor before squaring to prevent 16.16 overflow
 
  -- bounds (tunable so phase 2 base pool can allow deeper sinking)
  min_x = 0,
@@ -33,9 +38,15 @@ cfg = {
  min_y = 0,
  max_y = 127,
 
- -- single-cluster sandbox defaults
+ -- cluster defaults & multi-ball seeds
  default_r = 12,
  default_temp = 0.25,   -- starts slightly cool so it sinks and starts cycling
+ cluster_seeds = {
+  {x = 34, y = 104, r = 13, temp = 0.80, phase = 0.00},
+  {x = 64, y = 62,  r = 11, temp = 0.25, phase = 0.27},
+  {x = 94, y = 36,  r = 14, temp = 0.15, phase = 0.54},
+  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81}
+ },
 
  -- debug
  debug_default = true

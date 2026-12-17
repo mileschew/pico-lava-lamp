@@ -37,6 +37,7 @@ function draw_debug()
 
  for c in all(clusters) do
   pset(c.x, c.y, cfg.bg_col)
+  print(flr(c.temp * 100), c.x - 3, c.y + 2, cfg.bg_col)
  end
 
  if #clusters > 0 then
