@@ -15,8 +15,8 @@ cfg = {
  heat_zone_y = 96,
 
  -- thermal rates (temp in [0, 1] per 30fps tick)
- heat_rate = 0.004,
- cool_rate = 0.004,
+ heat_rate = 0.0063,
+ cool_rate = 0.0044,
  rate_step = 0.0005,
  rate_min = 0.0005,
  rate_max = 0.02,
