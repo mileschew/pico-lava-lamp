@@ -112,7 +112,7 @@ run_test("build_metaballs combines clusters and base_pool", function()
  assert_eq(#balls, #clusters + #cfg.base_pool)
 end)
 
-run_test("draw_metaballs renders core, rim, pool, and background on 4x4 grid", function()
+run_test("draw_metaballs renders core, rim, pool, and background", function()
  local balls = build_metaballs({make_cluster(64, 50, 12, 0.5)}, cfg.base_pool)
  cls(cfg.bg_col)
  draw_metaballs(balls)
@@ -123,6 +123,38 @@ run_test("draw_metaballs renders core, rim, pool, and background on 4x4 grid", f
 
  local found_rim = pget(64 + 10, 50) == cfg.wax_rim_col or pget(64 + 11, 50) == cfg.wax_rim_col
  assert_true(found_rim, "cluster edge renders wax_rim_col")
+end)
+
+run_test("8x8 to 1x1 renderer matches exact eval_field at every pixel in 32x32 region", function()
+ local balls = {make_field_ball(64, 56, 12)}
+ cls(cfg.bg_col)
+ draw_metaballs(balls)
+
+ local mismatches = 0
+ for py = 40, 71 do
+  for px = 48, 79 do
+   local expected = field_color(eval_field(px, py, balls))
+   if pget(px, py) != expected then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "all 1024 pixels in 32x32 region match exact 1px field")
+end)
+
+run_test("8x8 solid core fast-fill and empty block skip behave accurately", function()
+ local big = {make_field_ball(64, 64, 20)}
+ cls(cfg.bg_col)
+ draw_metaballs(big)
+
+ for py = 56, 63 do
+  for px = 56, 63 do
+   assert_eq(pget(px, py), cfg.wax_core_col, "interior 8x8 block filled with core")
+  end
+ end
+
+ assert_eq(pget(0, 0), cfg.bg_col, "distant empty block stays background")
+ assert_eq(pget(7, 7), cfg.bg_col, "distant empty block corner stays background")
 end)
 
 run_test("make_field_ball computes influence bbox and empty box for invalid radii", function()

@@ -112,61 +112,105 @@ function collect_balls_in_rect(balls, x0, y0, x1, y1)
  return out
 end
 
--- Renders the metaball field across a coarse pixel grid with bbox culling.
-function draw_metaballs(balls)
- balls = balls or build_metaballs(clusters, cfg.base_pool)
- local step = cfg.grid_step
- local step_m1 = step - 1
- local off = step_m1 * 0.5
+-- Evaluates the summed field over unpacked block arrays at a single corner.
+local function _eval_corner(px, py, n, bx, by, kx, ky, sr2, md2, cap)
+ local sum = 0
+ for i = 1, n do
+  local sx = (px - bx[i]) * kx[i]
+  local sy = (py - by[i]) * ky[i]
+  local d2 = sx * sx + sy * sy
+  if d2 <= md2[i] then
+   sum += cap
+  else
+   sum += sr2[i] / d2
+  end
+ end
+ return sum
+end
+
+-- Renders one horizontal strip [y0, y1] of 8x8 blocks with 1x1 edge subdivision.
+function render_metaball_row(y0, y1, balls)
+ local row_balls = {}
+ for i = 1, #balls do
+  local b = balls[i]
+  if b.sr2 > 0 and b.y0 <= y1 and b.y1 >= y0 then
+   add(row_balls, b)
+  end
+ end
+ if #row_balls == 0 then return end
+
+ local bs = cfg.block_size
+ local w = cfg.screen_w - 1
+ local t_skip = cfg.t_skip
  local t_rim = cfg.t_rim
  local t_core = cfg.t_core
+ local t_solid = cfg.t_solid_core
  local rim_col = cfg.wax_rim_col
  local core_col = cfg.wax_core_col
  local cap = cfg.field_cap
- local w = cfg.screen_w - 1
- local h = cfg.screen_h - 1
+ local rn = #row_balls
 
- for y = 0, h, step do
-  local y1 = min(y + step_m1, h)
-  local bx, by, bx0, bx1, kx, ky, sr2, md2, sy2 = {}, {}, {}, {}, {}, {}, {}, {}, {}
-  local rn = 0
-  local py = y + off
-  for i = 1, #balls do
-   local b = balls[i]
-   if b.sr2 > 0 and b.y0 <= y1 and b.y1 >= y then
-    rn += 1
-    bx[rn] = b.x
-    by[rn] = b.y
-    bx0[rn] = b.x0
-    bx1[rn] = b.x1
-    kx[rn] = b.kx
-    ky[rn] = b.ky
-    sr2[rn] = b.sr2
-    md2[rn] = b.min_d2
-    local sy = (py - b.y) * b.ky
-    sy2[rn] = sy * sy
+ for x0 = 0, w, bs do
+  local x1 = min(x0 + bs - 1, w)
+  local bx, by, kx, ky, sr2, md2 = {}, {}, {}, {}, {}, {}
+  local n = 0
+  for i = 1, rn do
+   local b = row_balls[i]
+   if b.x0 <= x1 and b.x1 >= x0 then
+    n += 1
+    bx[n] = b.x
+    by[n] = b.y
+    kx[n] = b.kx
+    ky[n] = b.ky
+    sr2[n] = b.sr2
+    md2[n] = b.min_d2
    end
   end
-  if rn > 0 then
-   for x = 0, w, step do
-    local x1 = min(x + step_m1, w)
-    local px = x + off
-    local sum = 0
-    for i = 1, rn do
-     if bx0[i] <= x1 and bx1[i] >= x then
-      local sx = (px - bx[i]) * kx[i]
-      local d2 = sx * sx + sy2[i]
-      if d2 <= md2[i] then
-       sum += cap
-      else
-       sum += sr2[i] / d2
+
+  if n > 0 then
+   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, sr2, md2, cap)
+   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, sr2, md2, cap)
+   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, sr2, md2, cap)
+   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, sr2, md2, cap)
+
+   if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
+    -- Empty block: pre-cleared background
+   elseif c00 >= t_solid and c10 >= t_solid and c01 >= t_solid and c11 >= t_solid then
+    rectfill(x0, y0, x1, y1, core_col)
+   else
+    local sy2 = {}
+    for py = y0, y1 do
+     for i = 1, n do
+      local sy = (py - by[i]) * ky[i]
+      sy2[i] = sy * sy
+     end
+     for px = x0, x1 do
+      local sum = 0
+      for i = 1, n do
+       local sx = (px - bx[i]) * kx[i]
+       local d2 = sx * sx + sy2[i]
+       if d2 <= md2[i] then
+        sum += cap
+       else
+        sum += sr2[i] / d2
+       end
+      end
+      if sum >= t_rim then
+       pset(px, py, sum >= t_core and core_col or rim_col)
       end
      end
     end
-    if sum >= t_rim then
-     rectfill(x, y, x1, y1, sum >= t_core and core_col or rim_col)
-    end
    end
   end
+ end
+end
+
+-- Renders the full 128x128 metaball field using 8x8 -> 1x1 coarse-to-fine blocks.
+function draw_metaballs(balls)
+ balls = balls or build_metaballs(clusters, cfg.base_pool)
+ local bs = cfg.block_size
+ local h = cfg.screen_h - 1
+ for y0 = 0, h, bs do
+  render_metaball_row(y0, min(y0 + bs - 1, h), balls)
  end
 end
