@@ -1,3 +1,4 @@
 docs/
 .pico8_test_runner.p8
 log.txt
+.DS_Store
