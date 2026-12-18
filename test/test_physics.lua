@@ -211,18 +211,38 @@ end)
 run_test("cluster bbox initializes and updates on movement", function()
  local c = make_cluster(40, 50, 12, 0.8)
  assert_true(c.bbox != nil, "bbox must initialize on make_cluster")
- assert_true(c.bbox.x0 < c.x - c.r, "bbox x0 encloses radius")
- assert_true(c.bbox.x1 > c.x + c.r, "bbox x1 encloses radius")
- assert_true(c.bbox.y0 < c.y - c.r, "bbox y0 encloses radius")
- assert_true(c.bbox.y1 > c.y + c.r, "bbox y1 encloses radius")
+ local m = cfg.bbox_mult
+ local exp_x0, exp_y0 = c.x - c.r * m, c.y - c.r * m
+ local exp_x1, exp_y1 = c.x + c.r * m, c.y + c.r * m
+ for s in all(c.sats) do
+  exp_x0 = min(exp_x0, s.x - s.r * m)
+  exp_y0 = min(exp_y0, s.y - s.r * m)
+  exp_x1 = max(exp_x1, s.x + s.r * m)
+  exp_y1 = max(exp_y1, s.y + s.r * m)
+ end
+ assert_eq(c.bbox.x0, flr(exp_x0), "initial bbox x0 matches union")
+ assert_eq(c.bbox.y0, flr(exp_y0), "initial bbox y0 matches union")
+ assert_eq(c.bbox.x1, ceil(exp_x1), "initial bbox x1 matches union")
+ assert_eq(c.bbox.y1, ceil(exp_y1), "initial bbox y1 matches union")
 
  local prev_y0 = c.bbox.y0
  for t = 1, 20 do
   update_cluster(c)
  end
  assert_true(c.bbox.y0 < prev_y0, "bbox moves upward with rising cluster")
- assert_eq(c.bbox.x0, flr(c.x - c.r * cfg.bbox_mult))
- assert_eq(c.bbox.x1, ceil(c.x + c.r * cfg.bbox_mult))
+
+ exp_x0, exp_y0 = c.x - c.r * m, c.y - c.r * m
+ exp_x1, exp_y1 = c.x + c.r * m, c.y + c.r * m
+ for s in all(c.sats) do
+  exp_x0 = min(exp_x0, s.x - s.r * m)
+  exp_y0 = min(exp_y0, s.y - s.r * m)
+  exp_x1 = max(exp_x1, s.x + s.r * m)
+  exp_y1 = max(exp_y1, s.y + s.r * m)
+ end
+ assert_eq(c.bbox.x0, flr(exp_x0), "updated bbox x0 matches union")
+ assert_eq(c.bbox.y0, flr(exp_y0), "updated bbox y0 matches union")
+ assert_eq(c.bbox.x1, ceil(exp_x1), "updated bbox x1 matches union")
+ assert_eq(c.bbox.y1, ceil(exp_y1), "updated bbox y1 matches union")
 end)
 
 run_test("init_physics spawns 2-3 valid satellites per cluster", function()
@@ -308,4 +328,14 @@ run_test("satellites clamp to all 4 screen walls and stay bounded over 600 ticks
    end
   end
  end
+end)
+
+run_test("combined cluster bbox expands to enclose distant satellite reach", function()
+ local c = make_cluster(50, 50, 10, 0.5, 0, 2)
+ c.sats[1].x = 76
+ c.sats[1].y = 70
+ update_cluster_bbox(c)
+ local sr = c.sats[1].r * cfg.bbox_mult
+ assert_eq(c.bbox.x1, ceil(76 + sr), "bbox x1 encloses satellite reach")
+ assert_eq(c.bbox.y1, ceil(70 + sr), "bbox y1 encloses satellite reach")
 end)

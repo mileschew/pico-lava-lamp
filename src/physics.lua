@@ -2,12 +2,26 @@
 clusters = {}
 
 function update_cluster_bbox(c)
- local reach = c.r * cfg.bbox_mult
+ local m = cfg.bbox_mult
+ local reach = c.r * m
+ local x0 = c.x - reach
+ local y0 = c.y - reach
+ local x1 = c.x + reach
+ local y1 = c.y + reach
+ if c.sats != nil then
+  for s in all(c.sats) do
+   local sr = s.r * m
+   if s.x - sr < x0 then x0 = s.x - sr end
+   if s.y - sr < y0 then y0 = s.y - sr end
+   if s.x + sr > x1 then x1 = s.x + sr end
+   if s.y + sr > y1 then y1 = s.y + sr end
+  end
+ end
  c.bbox = {
-  x0 = flr(c.x - reach),
-  y0 = flr(c.y - reach),
-  x1 = ceil(c.x + reach),
-  y1 = ceil(c.y + reach)
+  x0 = flr(x0),
+  y0 = flr(y0),
+  x1 = ceil(x1),
+  y1 = ceil(y1)
  }
 end
 

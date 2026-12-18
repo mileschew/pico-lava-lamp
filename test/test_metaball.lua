@@ -391,3 +391,25 @@ run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_fi
  end
  assert_eq(mismatches, 0, "all 16384 pixels match exact eval_field")
 end)
+
+run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", function()
+ local c = make_cluster(40, 50, 10, 0.5, 0, 2)
+ c.sats[1].x = 68
+ c.sats[1].y = 50
+ update_cluster_bbox(c)
+
+ local groups = build_cluster_groups({c})
+ assert_eq(#groups, 1)
+ local g = groups[1]
+ assert_eq(g.x0, c.bbox.x0)
+ assert_eq(g.y0, c.bbox.y0)
+ assert_eq(g.x1, c.bbox.x1)
+ assert_eq(g.y1, c.bbox.y1)
+ assert_eq(#g.balls, 3)
+
+ local sat_only = collect_groups_in_rect(groups, 72, 48, 79, 55)
+ assert_eq(#sat_only, 1, "rect overlapping only satellite collects cluster group")
+
+ local distant = collect_groups_in_rect(groups, 110, 110, 127, 127)
+ assert_eq(#distant, 0, "distant rect excludes cluster group")
+end)

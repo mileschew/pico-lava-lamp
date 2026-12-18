@@ -1,6 +1,7 @@
 -- metaball: 16.16-safe field evaluation and coarse-to-fine banded renderer
 mb_band = 0
 mb_balls = nil
+mb_groups = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
 
@@ -101,6 +102,47 @@ function build_metaballs(cluster_list, pool_list)
   add(balls, make_field_ball(p.x, p.y, p.rx, p.ry))
  end
  return balls
+end
+
+-- Builds cluster groups pairing one combined influence bbox with parent + satellite balls.
+function build_cluster_groups(cluster_list)
+ cluster_list = cluster_list or clusters
+ local groups = {}
+ for c in all(cluster_list) do
+  local pb = make_field_ball(c.x, c.y, c.r, c.r)
+  local gballs = {pb}
+  local x0, y0, x1, y1 = pb.x0, pb.y0, pb.x1, pb.y1
+  if c.sats != nil then
+   for s in all(c.sats) do
+    local sb = make_field_ball(s.x, s.y, s.r, s.r)
+    add(gballs, sb)
+    if sb.w > 0 then
+     if x0 > x1 then
+      x0, y0, x1, y1 = sb.x0, sb.y0, sb.x1, sb.y1
+     else
+      if sb.x0 < x0 then x0 = sb.x0 end
+      if sb.y0 < y0 then y0 = sb.y0 end
+      if sb.x1 > x1 then x1 = sb.x1 end
+      if sb.y1 > y1 then y1 = sb.y1 end
+     end
+    end
+   end
+  end
+  add(groups, {x0 = x0, y0 = y0, x1 = x1, y1 = y1, balls = gballs})
+ end
+ return groups
+end
+
+-- Collects cluster groups whose combined influence bbox overlaps [x0, y0, x1, y1].
+function collect_groups_in_rect(groups, x0, y0, x1, y1)
+ local out = {}
+ for i = 1, #groups do
+  local g = groups[i]
+  if bbox_overlaps(g, x0, y0, x1, y1) then
+   add(out, g)
+  end
+ end
+ return out
 end
 
 -- Returns true when a ball's influence bbox is non-empty and overlaps [x0, y0, x1, y1].
@@ -288,17 +330,81 @@ function build_pool_cache(pool_list)
  return cache, vis_y0
 end
 
--- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks.
-function render_metaball_row(y0, y1, balls, pool_cache)
- local row_balls = {}
- for i = 1, #balls do
-  local b = balls[i]
-  if b.w > 0 and b.y0 <= y1 and b.y1 >= y0 then
-   add(row_balls, b)
+-- Evaluates and renders a single 8x8 block using coarse-to-fine 8x8 -> 4x4 -> 1x1 subdivision.
+local function _render_block_8x8(
+ x0, y0, x1, y1, n, bx, by, kx, ky, sy2,
+ t_skip, t_skip_4, t_rim, t_core, t_solid_4, t_solid,
+ rim_col, core_col, fw, pool_cache
+)
+ local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, fw, pool_cache)
+ local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, fw, pool_cache)
+ local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, fw, pool_cache)
+ local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, fw, pool_cache)
+
+ if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
+  return
+ elseif c00 >= t_solid and c10 >= t_solid and c01 >= t_solid and c11 >= t_solid then
+  rectfill(x0, y0, x1, y1, core_col)
+  return
+ end
+
+ local xm = min(x0 + 4, x1)
+ local ym = min(y0 + 4, y1)
+ local x_mid = min(x0 + 3, x1)
+ local y_mid = min(y0 + 3, y1)
+ local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, fw, pool_cache)
+ local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, fw, pool_cache)
+ local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, fw, pool_cache)
+ local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, fw, pool_cache)
+ local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, fw, pool_cache)
+
+ _render_quadrant(
+  x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
+  n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+ )
+ if xm <= x1 and x_mid < x1 then
+  _render_quadrant(
+   xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
+   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+  )
+ end
+ if ym <= y1 and y_mid < y1 then
+  _render_quadrant(
+   x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
+   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+  )
+ end
+ if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
+  _render_quadrant(
+   xm, ym, x1, y1, cmm, c1m, cm1, c11,
+   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+  )
+ end
+end
+
+-- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups or flat balls.
+function render_metaball_row(y0, y1, items, pool_cache)
+ local has_vis_pool = pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
+ local is_groups = #items > 0 and items[1].balls != nil
+ local row_items = {}
+
+ if is_groups then
+  for i = 1, #items do
+   local g = items[i]
+   if g.x0 <= g.x1 and g.y0 <= y1 and g.y1 >= y0 then
+    add(row_items, g)
+   end
+  end
+ else
+  for i = 1, #items do
+   local b = items[i]
+   if b.w > 0 and b.y0 <= y1 and b.y1 >= y0 then
+    add(row_items, b)
+   end
   end
  end
- local has_vis_pool = pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
- if #row_balls == 0 and not has_vis_pool then return end
+
+ if #row_items == 0 and not has_vis_pool then return end
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
@@ -311,67 +417,49 @@ function render_metaball_row(y0, y1, balls, pool_cache)
  local rim_col = cfg.wax_rim_col
  local core_col = cfg.wax_core_col
  local fw = field_weight()
- local rn = #row_balls
+ local rn = #row_items
  local bx, by, kx, ky, sy2 = {}, {}, {}, {}, {}
 
  for x0 = 0, w, bs do
   local x1 = min(x0 + bs - 1, w)
   local n = 0
-  for i = 1, rn do
-   local b = row_balls[i]
-   if b.x0 <= x1 and b.x1 >= x0 then
-    n += 1
-    bx[n] = b.x
-    by[n] = b.y
-    kx[n] = b.kx
-    ky[n] = b.ky
+
+  if is_groups then
+   for i = 1, rn do
+    local g = row_items[i]
+    if g.x0 <= x1 and g.x1 >= x0 then
+     local gballs = g.balls
+     for j = 1, #gballs do
+      local b = gballs[j]
+      if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
+       n += 1
+       bx[n] = b.x
+       by[n] = b.y
+       kx[n] = b.kx
+       ky[n] = b.ky
+      end
+     end
+    end
+   end
+  else
+   for i = 1, rn do
+    local b = row_items[i]
+    if b.x0 <= x1 and b.x1 >= x0 then
+     n += 1
+     bx[n] = b.x
+     by[n] = b.y
+     kx[n] = b.kx
+     ky[n] = b.ky
+    end
    end
   end
 
   if n > 0 or has_vis_pool then
-   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, fw, pool_cache)
-   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, fw, pool_cache)
-   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, fw, pool_cache)
-   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, fw, pool_cache)
-
-   if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
-    -- Empty block: pre-cleared background
-   elseif c00 >= t_solid and c10 >= t_solid and c01 >= t_solid and c11 >= t_solid then
-    rectfill(x0, y0, x1, y1, core_col)
-   else
-    local xm = min(x0 + 4, x1)
-    local ym = min(y0 + 4, y1)
-    local x_mid = min(x0 + 3, x1)
-    local y_mid = min(y0 + 3, y1)
-    local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, fw, pool_cache)
-    local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, fw, pool_cache)
-    local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, fw, pool_cache)
-    local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, fw, pool_cache)
-    local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, fw, pool_cache)
-
-    _render_quadrant(
-     x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
-     n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
-    )
-    if xm <= x1 and x_mid < x1 then
-     _render_quadrant(
-      xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
-      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
-     )
-    end
-    if ym <= y1 and y_mid < y1 then
-     _render_quadrant(
-      x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
-      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
-     )
-    end
-    if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
-     _render_quadrant(
-      xm, ym, x1, y1, cmm, c1m, cm1, c11,
-      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
-     )
-    end
-   end
+   _render_block_8x8(
+    x0, y0, x1, y1, n, bx, by, kx, ky, sy2,
+    t_skip, t_skip_4, t_rim, t_core, t_solid_4, t_solid,
+    rim_col, core_col, fw, pool_cache
+   )
   end
  end
 end
@@ -387,7 +475,7 @@ function draw_metaballs(balls)
 end
 
 -- Renders one interleaved band of 8x8 block rows into the spritesheet backbuffer.
-function render_metaball_band(band, bands, balls, pool_cache)
+function render_metaball_band(band, bands, items, pool_cache)
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
  local h = cfg.screen_h - 1
@@ -395,7 +483,7 @@ function render_metaball_band(band, bands, balls, pool_cache)
  for y0 = band * bs, h, bands * bs do
   local y1 = min(y0 + bs - 1, h)
   rectfill(0, y0, w, y1, cfg.bg_col)
-  render_metaball_row(y0, y1, balls, pool_cache)
+  render_metaball_row(y0, y1, items, pool_cache)
  end
  poke(0x5f55, 0x60)
 end
@@ -404,9 +492,9 @@ end
 function init_metaball()
  mb_band = 0
  mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
- mb_balls = build_metaballs(clusters, {})
+ mb_groups = build_cluster_groups(clusters)
  for b = 0, cfg.render_bands - 1 do
-  render_metaball_band(b, cfg.render_bands, mb_balls, mb_pool_cache)
+  render_metaball_band(b, cfg.render_bands, mb_groups, mb_pool_cache)
  end
  memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
 end
@@ -417,10 +505,10 @@ function draw_metaballs_banded()
  if mb_pool_cache == nil then
   mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
  end
- if mb_band == 0 or mb_balls == nil then
-  mb_balls = build_metaballs(clusters, {})
+ if mb_band == 0 or mb_groups == nil then
+  mb_groups = build_cluster_groups(clusters)
  end
- render_metaball_band(mb_band, bands, mb_balls, mb_pool_cache)
+ render_metaball_band(mb_band, bands, mb_groups, mb_pool_cache)
  if mb_band == bands - 1 then
   memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
  end
