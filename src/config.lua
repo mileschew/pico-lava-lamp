@@ -53,13 +53,13 @@ cfg = {
  display_buf_addr = 0x8000,
  screen_addr = 0x6000,
  screen_bytes = 0x2000,
- t_skip = 0.70,         -- conservative 8x8 4-corner skip threshold
- t_skip_4 = 0.85,       -- conservative 4x4 4-corner skip threshold
+ t_skip = 0.48,         -- conservative 8x8 4-corner skip threshold
+ t_skip_4 = 0.75,       -- conservative 4x4 4-corner skip threshold
  t_rim = 1.0,           -- outer wax boundary threshold
- t_core = 1.20,         -- inner wax core threshold
- t_solid_4 = 1.26,      -- conservative 4x4 4-corner solid-core threshold
- t_solid_core = 1.32,   -- conservative 8x8 4-corner solid-core threshold
- bbox_mult = 2.5,       -- influence reach multiplier on rx/ry for compact support
+ t_core = 1.55,         -- inner wax core threshold
+ t_solid_4 = 1.66,      -- conservative 4x4 4-corner solid-core threshold
+ t_solid_core = 1.78,   -- conservative 8x8 4-corner solid-core threshold
+ bbox_mult = 2.0,       -- influence reach multiplier on rx/ry for compact support
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},

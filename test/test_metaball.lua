@@ -92,13 +92,13 @@ run_test("bottom wax pool spans bottom without gaps and supports neck pinch-off"
   assert_true(eval_field(x, 90, pool_only) < cfg.t_rim, "pool below rim at y=90 x=" .. x)
  end
 
- assert_true(eval_field(64, 106, pool_only) < cfg.t_rim, "pool alone below rim at neck y=106")
+ assert_true(eval_field(64, 113, pool_only) < cfg.t_rim, "pool alone below rim at neck y=113")
 
  local resting = build_metaballs({make_cluster(64, cfg.max_y - 12, 12, 0.2)}, cfg.base_pool)
  assert_true(eval_field(64, 119, resting) >= cfg.t_core, "resting cluster merges into pool")
 
- local rising = build_metaballs({make_cluster(64, 92, 12, 0.8)}, cfg.base_pool)
- assert_true(eval_field(64, 106, rising) >= cfg.t_rim, "rising cluster stretches connected neck")
+ local rising = build_metaballs({make_cluster(64, 100, 12, 0.8)}, cfg.base_pool)
+ assert_true(eval_field(64, 113, rising) >= cfg.t_rim, "rising cluster stretches connected neck")
 
  local detached = build_metaballs({make_cluster(64, 64, 12, 0.8)}, cfg.base_pool)
  assert_true(eval_field(64, 96, detached) < cfg.t_rim, "detached cluster pinches off cleanly")
@@ -484,4 +484,35 @@ run_test("passing clusters with satellites bridge smoothly with zero pixel misma
   end
  end
  assert_eq(mismatches, 0, "cluster-culled render matches exact eval_field across bridge")
+end)
+
+run_test("tighter cubic falloff shrinks air-gap bridging while preserving close merges", function()
+ local far_a = make_field_ball(47, 64, 12)
+ local far_b = make_field_ball(81, 64, 12)
+ assert_true(eval_field(64, 64, {far_a, far_b}) < cfg.t_rim, "no midair bridge at ~2.83r separation")
+
+ local near_a = make_field_ball(50, 64, 12)
+ local near_b = make_field_ball(78, 64, 12)
+ assert_true(eval_field(64, 64, {near_a, near_b}) >= cfg.t_rim, "close pair still bridges at ~2.33r")
+end)
+
+run_test("small satellite renders with zero mismatches at 8x8 edge-poking offsets", function()
+ local cases = {
+  {35.5, 27.6},
+  {35.5, 35.5}
+ }
+ for pos in all(cases) do
+  local balls = {make_field_ball(pos[1], pos[2], cfg.sat_r_min)}
+  cls(cfg.bg_col)
+  draw_metaballs(balls)
+  local mismatches = 0
+  for py = 20, 47 do
+   for px = 24, 47 do
+    if pget(px, py) != field_color(eval_field(px, py, balls)) then
+     mismatches += 1
+    end
+   end
+  end
+  assert_eq(mismatches, 0, "zero mismatches for sat_r_min at (" .. pos[1] .. "," .. pos[2] .. ")")
+ end
 end)

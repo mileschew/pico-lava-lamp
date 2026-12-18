@@ -5,11 +5,11 @@ mb_groups = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
 
--- Returns normalization weight so f(q) = w * (1 - q)^2 equals 1.0 at radius r.
+-- Returns normalization weight so f(q) = w * (1 - q)^3 equals 1.0 at radius r.
 function field_weight()
  local m = cfg.bbox_mult
  local t = 1 - 1 / (m * m)
- return 1 / (t * t)
+ return 1 / (t * t * t)
 end
 
 -- Precomputes compact-support inverse-extent factors and influence bbox.
@@ -53,7 +53,7 @@ function ball_field(px, py, b)
  local q = sx * sx + sy * sy
  if q >= 1 then return 0 end
  local t = 1 - q
- return t * t * b.w
+ return t * t * t * b.w
 end
 
 -- Sums field contributions from all precomputed balls at (px, py).
@@ -67,7 +67,7 @@ function eval_field(px, py, balls)
    local q = sx * sx + sy * sy
    if q < 1 then
     local t = 1 - q
-    sum += t * t * b.w
+    sum += t * t * t * b.w
    end
   end
  end
@@ -173,7 +173,7 @@ local function _eval_corner(px, py, n, bx, by, kx, ky, fw, pool_cache)
   local q = sx * sx + sy * sy
   if q < 1 then
    local t = 1 - q
-   csum += t * t
+   csum += t * t * t
   end
  end
  return pval + csum * fw
@@ -215,7 +215,7 @@ local function _render_subblock_1x1(
      local q = sx * sx + sy2_1
      if q < 1 then
       local t = 1 - q
-      sum += t * t * fw
+      sum += t * t * t * fw
      end
     end
     if sum >= t_rim then
@@ -240,7 +240,7 @@ local function _render_subblock_1x1(
     local q = sx * sx + sy2[i]
     if q < 1 then
      local t = 1 - q
-     csum += t * t
+     csum += t * t * t
     end
    end
    local sum = pval + csum * fw
@@ -313,7 +313,7 @@ function build_pool_cache(pool_list)
     local q = sx * sx + sy2[i]
     if q < 1 then
      local t = 1 - q
-     csum += t * t
+     csum += t * t * t
     end
    end
    local sum = csum * fw
