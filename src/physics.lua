@@ -173,10 +173,26 @@ function clamp_satellite_bounds(s)
  clamp_cluster_bounds(s)
 end
 
-function update_satellite(c, s)
+function cluster_wall_press(c)
+ local zone = cfg.sat_squish_zone
+ if zone <= 0 then return 0 end
+ local lo_y = cfg.min_y + c.r
+ local hi_y = cfg.max_y - c.r
+ local top_p = max(0, 1 - (c.y - lo_y) / zone)
+ local bot_p = max(0, 1 - (hi_y - c.y) / zone)
+ return mid(0, max(top_p, bot_p), 1)
+end
+
+function update_satellite(c, s, wall_press)
+ if wall_press == nil then
+  wall_press = cluster_wall_press(c)
+ end
  s.ang = (s.ang + s.orbit_speed) % 1
- local ox = cos(s.ang) * s.orbit_r
- local oy = sin(s.ang) * s.orbit_r
+ local ca = cos(s.ang)
+ local sa = sin(s.ang)
+ local ox = ca * s.orbit_r * (1 + wall_press * cfg.sat_squish_x)
+ ox += s.splay_dir * s.orbit_r * cfg.sat_squish_min_x * wall_press * (1 - abs(ca))
+ local oy = sa * s.orbit_r * (1 - wall_press * cfg.sat_squish_y)
  s.ox = ox
  s.oy = oy
 
@@ -189,8 +205,9 @@ end
 
 function update_cluster_satellites(c)
  if c.sats == nil or #c.sats == 0 then return end
+ local wp = cluster_wall_press(c)
  for s in all(c.sats) do
-  update_satellite(c, s)
+  update_satellite(c, s, wp)
  end
 end
 

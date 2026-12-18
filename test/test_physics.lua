@@ -339,3 +339,53 @@ run_test("combined cluster bbox expands to enclose distant satellite reach", fun
  assert_eq(c.bbox.x1, ceil(76 + sr), "bbox x1 encloses satellite reach")
  assert_eq(c.bbox.y1, ceil(70 + sr), "bbox y1 encloses satellite reach")
 end)
+
+run_test("rising cluster forms trailing tail while staying connected", function()
+ local c = make_cluster(64, 104, 11, 1.0, 0.0, 3)
+ for t = 1, 35 do
+  c.temp = 1.0
+  update_cluster(c)
+ end
+ local avg_y = 0
+ for s in all(c.sats) do
+  avg_y += s.y
+  local d = safe_dist(s.x - c.x, s.y - c.y)
+  assert_true(d < (c.r + s.r) * 1.4, "satellite stays connected within metaball reach")
+ end
+ avg_y /= #c.sats
+ assert_true(avg_y > c.y, "rising satellites trail below rising parent")
+end)
+
+run_test("resting clusters at ceiling and floor squish horizontally", function()
+ local top_c = make_cluster(64, cfg.min_y + 11, 11, 1.0, 0.25, 3)
+ for t = 1, 120 do
+  top_c.temp = 1.0
+  update_cluster(top_c)
+ end
+ local min_x, max_x = top_c.x - top_c.r, top_c.x + top_c.r
+ local min_y, max_y = top_c.y - top_c.r, top_c.y + top_c.r
+ for s in all(top_c.sats) do
+  min_x = min(min_x, s.x - s.r)
+  max_x = max(max_x, s.x + s.r)
+  min_y = min(min_y, s.y - s.r)
+  max_y = max(max_y, s.y + s.r)
+  assert_true(s.y >= cfg.min_y + s.r, "ceiling sat stays in bounds")
+ end
+ assert_true((max_x - min_x) > (max_y - min_y), "ceiling cluster squishes wider than tall")
+
+ local bot_c = make_cluster(64, cfg.max_y - 11, 11, 0.0, 0.25, 3)
+ for t = 1, 120 do
+  bot_c.temp = 0.0
+  update_cluster(bot_c)
+ end
+ min_x, max_x = bot_c.x - bot_c.r, bot_c.x + bot_c.r
+ min_y, max_y = bot_c.y - bot_c.r, bot_c.y + bot_c.r
+ for s in all(bot_c.sats) do
+  min_x = min(min_x, s.x - s.r)
+  max_x = max(max_x, s.x + s.r)
+  min_y = min(min_y, s.y - s.r)
+  max_y = max(max_y, s.y + s.r)
+  assert_true(s.y <= cfg.max_y - s.r, "floor sat stays in bounds")
+ end
+ assert_true((max_x - min_x) > (max_y - min_y), "floor cluster squishes wider than tall")
+end)

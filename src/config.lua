@@ -45,7 +45,7 @@ cfg = {
  -- metaball rendering (phases 2-3)
  grid_step = 4,         -- 4x4 coarse preview grid (phase 2 legacy)
  block_size = 8,        -- 8x8 coarse-to-fine block size
- render_bands = 3,      -- interleaved 8x8 block-row bands per full pass
+ render_bands = 4,      -- interleaved 8x8 block-row bands per full pass
  backbuffer_addr = 0x0000,
  display_buf_addr = 0x8000,
  screen_addr = 0x6000,
@@ -68,15 +68,15 @@ cfg = {
  default_r = 12,
  default_temp = 0.25,   -- starts slightly cool so it sinks and starts cycling
  cluster_seeds = {
-  {x = 34, y = 104, r = 13, temp = 0.80, phase = 0.00, sat_count = 3},
-  {x = 64, y = 62,  r = 11, temp = 0.25, phase = 0.27, sat_count = 2},
-  {x = 94, y = 36,  r = 14, temp = 0.15, phase = 0.54, sat_count = 3},
-  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81, sat_count = 2},
-  {x = 24, y = 44,  r = 7,  temp = 0.70, phase = 0.15, sat_count = 2},
-  {x = 102, y = 84, r = 8,  temp = 0.35, phase = 0.68, sat_count = 2}
+  {x = 34, y = 104, r = 11,  temp = 0.80, phase = 0.00, sat_count = 3},
+  {x = 64, y = 62,  r = 10,  temp = 0.25, phase = 0.27, sat_count = 2},
+  {x = 94, y = 36,  r = 12,  temp = 0.15, phase = 0.54, sat_count = 3},
+  {x = 52, y = 92,  r = 8,   temp = 0.65, phase = 0.81, sat_count = 2},
+  {x = 24, y = 44,  r = 6.5, temp = 0.70, phase = 0.15, sat_count = 2},
+  {x = 102, y = 84, r = 7.5, temp = 0.35, phase = 0.68, sat_count = 2}
  },
 
- -- satellite metaballs
+ -- satellite metaballs (phase 4)
  sat_count = 2,
  sat_r_min = 4.5,
  sat_r_scales = {0.52, 0.46, 0.42},
@@ -84,6 +84,10 @@ cfg = {
  sat_orbit_speeds = {0.0018, -0.0023, 0.0014},
  sat_stiffness = {0.014, 0.010, 0.017},
  sat_drag = 0.82,
+ sat_squish_zone = 16,
+ sat_squish_x = 0.55,
+ sat_squish_y = 0.65,
+ sat_squish_min_x = 0.45,
 
  -- debug
  debug_default = true

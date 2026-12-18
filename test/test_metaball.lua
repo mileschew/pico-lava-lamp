@@ -413,3 +413,71 @@ run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", fu
  local distant = collect_groups_in_rect(groups, 110, 110, 127, 127)
  assert_eq(#distant, 0, "distant rect excludes cluster group")
 end)
+
+run_test("rising cluster with satellites renders non-circular asymmetric contour", function()
+ local c = make_cluster(64, 96, 11, 1.0, 0.1, 3)
+ for t = 1, 30 do
+  c.temp = 1.0
+  update_cluster(c)
+ end
+
+ local cy = flr(c.y + 0.5)
+ local bare_balls = {make_field_ball(c.x, c.y, c.r, c.r)}
+ cls(cfg.bg_col)
+ draw_metaballs(bare_balls)
+ local bare_below = 0
+ for py = cy + 1, 127 do
+  for px = 32, 95 do
+   if pget(px, py) != cfg.bg_col then bare_below += 1 end
+  end
+ end
+
+ local organic_balls = build_metaballs({c}, {})
+ cls(cfg.bg_col)
+ draw_metaballs(organic_balls)
+ local org_above = 0
+ local org_below = 0
+ for py = 0, cy - 1 do
+  for px = 32, 95 do
+   if pget(px, py) != cfg.bg_col then org_above += 1 end
+  end
+ end
+ for py = cy + 1, 127 do
+  for px = 32, 95 do
+   if pget(px, py) != cfg.bg_col then org_below += 1 end
+  end
+ end
+
+ assert_true(org_below > org_above, "trailing satellites make rising silhouette bottom-heavy")
+ assert_true(org_below > bare_below, "organic silhouette differs from bare parent circle")
+end)
+
+run_test("passing clusters with satellites bridge smoothly with zero pixel mismatches", function()
+ local a = make_cluster(48, 60, 11, 0.9, 0.0, 3)
+ local b = make_cluster(74, 60, 11, 0.1, 0.5, 3)
+ local groups = build_cluster_groups({a, b})
+ cls(cfg.bg_col)
+ for y0 = 0, 127, cfg.block_size do
+  render_metaball_row(y0, min(y0 + cfg.block_size - 1, 127), groups, nil)
+ end
+
+ local bridged = false
+ for px = 56, 66 do
+  if pget(px, 60) != cfg.bg_col then
+   bridged = true
+   break
+  end
+ end
+ assert_true(bridged, "passing organic clusters bridge across gap")
+
+ local balls = build_metaballs({a, b}, {})
+ local mismatches = 0
+ for py = 32, 87 do
+  for px = 24, 99 do
+   if pget(px, py) != field_color(eval_field(px, py, balls)) then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "cluster-culled render matches exact eval_field across bridge")
+end)
