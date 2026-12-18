@@ -260,3 +260,73 @@ run_test("banded renderer with mb_pool_cache matches exact eval_field", function
  end
  assert_eq(mismatches, 0, "pool cache matches exact eval_field pixel-for-pixel")
 end)
+
+run_test("merging clusters render continuous bridge and smooth 1px curves", function()
+ local balls = {make_field_ball(50, 56, 12), make_field_ball(76, 56, 12)}
+ cls(cfg.bg_col)
+ draw_metaballs(balls)
+
+ for px = 50, 76 do
+  assert_true(pget(px, 56) != cfg.bg_col, "bridge continuous at x=" .. px)
+ end
+
+ local mismatches = 0
+ for py = 44, 67 do
+  for px = 40, 87 do
+   if pget(px, py) != field_color(eval_field(px, py, balls)) then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "48x24 merge region matches exact 1px field")
+
+ local prev_x = nil
+ local distinct_x = {}
+ local distinct_count = 0
+ for py = 45, 52 do
+  local left_x = nil
+  for px = 34, 52 do
+   if pget(px, py) != cfg.bg_col then
+    left_x = px
+    break
+   end
+  end
+  assert_true(left_x != nil, "upper-left contour exists at y=" .. py)
+  if prev_x != nil then
+   assert_true(abs(left_x - prev_x) <= 2, "smooth 1px step at y=" .. py)
+  end
+  prev_x = left_x
+  if not distinct_x[left_x] then
+   distinct_x[left_x] = true
+   distinct_count += 1
+  end
+ end
+ assert_true(distinct_count >= 3, "contour uses fine 1px steps rather than 4px blocks")
+end)
+
+run_test("separated clusters split cleanly with background between them", function()
+ local balls = {make_field_ball(34, 56, 12), make_field_ball(94, 56, 12)}
+ cls(cfg.bg_col)
+ draw_metaballs(balls)
+
+ assert_eq(pget(64, 56), cfg.bg_col, "midpoint cleanly separated")
+ assert_eq(pget(34, 56), cfg.wax_core_col, "left blob core solid")
+ assert_eq(pget(94, 56), cfg.wax_core_col, "right blob core solid")
+end)
+
+run_test("full banded pass with debug overlay off renders cleanly without text", function()
+ init_physics()
+ debug_enabled = false
+ init_metaball()
+
+ for f = 1, cfg.render_bands do
+  draw_metaballs_banded()
+  draw_debug()
+ end
+
+ assert_eq(pget(2, cfg.cool_zone_y), cfg.bg_col, "no cool zone line drawn")
+ assert_eq(pget(2, 2), cfg.bg_col, "no debug hud text drawn")
+ assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool renders cleanly")
+ local c1 = clusters[1]
+ assert_eq(pget(flr(c1.x), flr(c1.y)), cfg.wax_core_col, "cluster renders cleanly")
+end)
