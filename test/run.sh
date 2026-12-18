@@ -18,6 +18,7 @@ trap 'rm -f "$tmp_cart"' EXIT
   echo "__lua__"
   echo "#include src/config.lua"
   echo "#include src/physics.lua"
+  echo "#include src/metaball.lua"
   echo "#include src/debug.lua"
   echo "#include test/test_harness.lua"
   for tf in $(ls test/test_*.lua | sort); do

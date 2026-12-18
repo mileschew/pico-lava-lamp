@@ -51,7 +51,7 @@ function draw_debug()
  print("cpu:" .. flr(stat(1) * 100 + 0.5) .. "%", 96, 2, cfg.text_col)
  print(
   "hr:" .. fmt_dec(cfg.heat_rate, 10000) .. " cr:" .. fmt_dec(cfg.cool_rate, 10000),
-  2, 120, cfg.text_col
+  2, 9, cfg.text_col
  )
 end
 

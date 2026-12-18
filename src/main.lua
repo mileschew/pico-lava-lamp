@@ -11,6 +11,6 @@ end
 
 function _draw()
  cls(cfg.bg_col)
- draw_clusters()
+ draw_metaballs()
  draw_debug()
 end

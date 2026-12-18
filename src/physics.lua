@@ -115,9 +115,3 @@ function update_physics()
   update_cluster(c)
  end
 end
-
-function draw_clusters()
- for c in all(clusters) do
-  circfill(c.x, c.y, c.r, cfg.wax_col)
- end
-end

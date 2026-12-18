@@ -1,0 +1,126 @@
+-- test_metaball: unit tests for scaled metaball math, pool, and coarse renderer
+
+run_test("make_field_ball handles circles, ellipses, and non-positive radii", function()
+ local c = make_field_ball(64, 64, 12)
+ assert_eq(c.rx, 12)
+ assert_eq(c.ry, 12)
+ assert_true(c.sr2 > 0, "circle sr2 must be positive")
+ assert_true(c.kx > 0 and c.ky > 0, "circle scale factors positive")
+
+ local e = make_field_ball(46, 128, 26, 11)
+ assert_eq(e.rx, 26)
+ assert_eq(e.ry, 11)
+ assert_true(e.sr2 > 0, "ellipse sr2 must be positive")
+ assert_true(e.kx < e.ky, "wide ellipse kx must be smaller than ky")
+
+ local z = make_field_ball(10, 10, 0, 10)
+ assert_eq(z.sr2, 0)
+ assert_eq(ball_field(10, 10, z), 0)
+
+ local neg = make_field_ball(10, 10, 10, -4)
+ assert_eq(neg.sr2, 0)
+ assert_eq(ball_field(10, 10, neg), 0)
+end)
+
+run_test("ball_field and eval_field equal ~1.0 on circle and ellipse boundaries", function()
+ local cb = make_field_ball(64, 64, 12)
+ assert_near(ball_field(64 + 12, 64, cb), 1.0, 0.01, "circle +rx boundary")
+ assert_near(ball_field(64, 64 + 12, cb), 1.0, 0.01, "circle +ry boundary")
+ assert_near(eval_field(64 - 12, 64, {cb}), 1.0, 0.01, "eval_field circle -rx boundary")
+
+ local eb = make_field_ball(46, 80, 26, 11)
+ assert_near(ball_field(46 + 26, 80, eb), 1.0, 0.01, "ellipse +rx boundary")
+ assert_near(ball_field(46, 80 + 11, eb), 1.0, 0.01, "ellipse +ry boundary")
+end)
+
+run_test("metaball field has monotonic radial falloff", function()
+ local b = make_field_ball(64, 64, 12)
+ local f_in = ball_field(64 + 6, 64, b)
+ local f_edge = ball_field(64 + 12, 64, b)
+ local f_out = ball_field(64 + 24, 64, b)
+ assert_true(f_in > f_edge, "inside field > edge field")
+ assert_true(f_edge > f_out, "edge field > outside field")
+ assert_true(f_out > 0, "outside field stays positive")
+end)
+
+run_test("center singularity and sub-pixel offsets cap cleanly at field_cap", function()
+ local b = make_field_ball(64, 64, 12)
+ assert_eq(ball_field(64, 64, b), cfg.field_cap, "exact center capped")
+ assert_eq(ball_field(64.01, 64, b), cfg.field_cap, "sub-pixel offset capped")
+ assert_eq(eval_field(64, 64, {b}), cfg.field_cap, "eval_field center capped")
+end)
+
+run_test("max screen separation stays positive without 16.16 overflow", function()
+ local c = make_field_ball(0, 0, 14)
+ local f_c127 = ball_field(127, 127, c)
+ local f_c128 = ball_field(128, 132, c)
+ assert_true(f_c127 > 0 and f_c127 < 0.1, "circle (127,127) safe")
+ assert_true(f_c128 > 0 and f_c128 < 0.1, "circle (128,132) safe")
+
+ local e = make_field_ball(0, 0, 26, 11)
+ local f_e127 = ball_field(127, 127, e)
+ local f_e128 = ball_field(128, 132, e)
+ assert_true(f_e127 > 0 and f_e127 < 0.1, "ellipse (127,127) safe")
+ assert_true(f_e128 > 0 and f_e128 < 0.1, "ellipse (128,132) safe")
+end)
+
+run_test("superposition creates gooey bridge between nearby balls", function()
+ local a = make_field_ball(50, 64, 12)
+ local b = make_field_ball(78, 64, 12)
+ local fa = ball_field(64, 64, a)
+ local fb = ball_field(64, 64, b)
+ assert_true(fa < cfg.t_rim, "ball a alone below rim at midpoint")
+ assert_true(fb < cfg.t_rim, "ball b alone below rim at midpoint")
+ local combined = eval_field(64, 64, {a, b})
+ assert_true(combined >= cfg.t_rim, "combined field merges above rim")
+end)
+
+run_test("field_color maps thresholds to bg, rim, and core", function()
+ assert_true(cfg.t_rim < cfg.t_core, "t_rim must be below t_core")
+ assert_true(cfg.bg_col != cfg.wax_rim_col, "bg and rim colors distinct")
+ assert_true(cfg.wax_rim_col != cfg.wax_core_col, "rim and core colors distinct")
+
+ assert_eq(field_color(cfg.t_rim - 0.01), cfg.bg_col)
+ assert_eq(field_color(cfg.t_rim), cfg.wax_rim_col)
+ assert_eq(field_color(cfg.t_core - 0.01), cfg.wax_rim_col)
+ assert_eq(field_color(cfg.t_core), cfg.wax_core_col)
+end)
+
+run_test("bottom wax pool spans bottom without gaps and supports neck pinch-off", function()
+ local pool_only = build_metaballs({}, cfg.base_pool)
+ local xs = {2, 16, 32, 48, 64, 80, 96, 112, 125}
+ for x in all(xs) do
+  assert_true(eval_field(x, 126, pool_only) >= cfg.t_core, "pool solid at bottom x=" .. x)
+  assert_true(eval_field(x, 90, pool_only) < cfg.t_rim, "pool below rim at y=90 x=" .. x)
+ end
+
+ assert_true(eval_field(64, 106, pool_only) < cfg.t_rim, "pool alone below rim at neck y=106")
+
+ local resting = build_metaballs({make_cluster(64, cfg.max_y - 12, 12, 0.2)}, cfg.base_pool)
+ assert_true(eval_field(64, 119, resting) >= cfg.t_core, "resting cluster merges into pool")
+
+ local rising = build_metaballs({make_cluster(64, 92, 12, 0.8)}, cfg.base_pool)
+ assert_true(eval_field(64, 106, rising) >= cfg.t_rim, "rising cluster stretches connected neck")
+
+ local detached = build_metaballs({make_cluster(64, 64, 12, 0.8)}, cfg.base_pool)
+ assert_true(eval_field(64, 96, detached) < cfg.t_rim, "detached cluster pinches off cleanly")
+end)
+
+run_test("build_metaballs combines clusters and base_pool", function()
+ init_physics()
+ local balls = build_metaballs()
+ assert_eq(#balls, #clusters + #cfg.base_pool)
+end)
+
+run_test("draw_metaballs renders core, rim, pool, and background on 4x4 grid", function()
+ local balls = build_metaballs({make_cluster(64, 50, 12, 0.5)}, cfg.base_pool)
+ cls(cfg.bg_col)
+ draw_metaballs(balls)
+
+ assert_eq(pget(64, 50), cfg.wax_core_col, "cluster center is core color")
+ assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool is core color")
+ assert_eq(pget(2, 2), cfg.bg_col, "corner stays background color")
+
+ local found_rim = pget(64 + 10, 50) == cfg.wax_rim_col or pget(64 + 11, 50) == cfg.wax_rim_col
+ assert_true(found_rim, "cluster edge renders wax_rim_col")
+end)

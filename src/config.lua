@@ -7,6 +7,8 @@ cfg = {
  -- early dev colors (phases 1-2.3)
  bg_col = 0,            -- black
  wax_col = 11,          -- light green
+ wax_rim_col = 3,       -- dark green outer wax rim
+ wax_core_col = 11,     -- light green brighter inner wax core
  zone_col = 5,          -- dark grey for debug zone lines
  text_col = 7,          -- white for debug text
 
@@ -36,7 +38,19 @@ cfg = {
  min_x = 0,
  max_x = 127,
  min_y = 0,
- max_y = 127,
+ max_y = 131,
+
+ -- metaball rendering (phase 2)
+ grid_step = 4,         -- 4x4 coarse preview grid
+ t_rim = 1.0,           -- outer wax boundary threshold
+ t_core = 1.8,          -- inner wax core threshold
+ field_cap = 64,        -- per-ball cap near center to avoid div-by-zero / overflow
+ base_pool = {
+  {x = 14, y = 129, rx = 24, ry = 10},
+  {x = 46, y = 128, rx = 26, ry = 11},
+  {x = 81, y = 128, rx = 26, ry = 11},
+  {x = 113, y = 129, rx = 24, ry = 10}
+ },
 
  -- cluster defaults & multi-ball seeds
  default_r = 12,
