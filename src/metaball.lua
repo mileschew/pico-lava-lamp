@@ -84,13 +84,18 @@ function field_color(val)
  end
 end
 
--- Builds a flat list of precomputed field balls from clusters and base pool.
+-- Builds a flat list of precomputed field balls from clusters (with satellites) and base pool.
 function build_metaballs(cluster_list, pool_list)
  cluster_list = cluster_list or clusters
  pool_list = pool_list or cfg.base_pool
  local balls = {}
  for c in all(cluster_list) do
   add(balls, make_field_ball(c.x, c.y, c.r, c.r))
+  if c.sats != nil then
+   for s in all(c.sats) do
+    add(balls, make_field_ball(s.x, s.y, s.r, s.r))
+   end
+  end
  end
  for p in all(pool_list) do
   add(balls, make_field_ball(p.x, p.y, p.rx, p.ry))

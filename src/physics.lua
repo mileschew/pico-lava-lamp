@@ -11,7 +11,45 @@ function update_cluster_bbox(c)
  }
 end
 
-function make_cluster(x, y, r, temp, phase)
+local function _pick_cycle(tbl, idx)
+ return tbl[((idx - 1) % #tbl) + 1]
+end
+
+function make_satellite(c, idx, count)
+ local r_scale = _pick_cycle(cfg.sat_r_scales, idx)
+ local o_scale = _pick_cycle(cfg.sat_orbit_scales, idx)
+ local o_speed = _pick_cycle(cfg.sat_orbit_speeds, idx)
+ local k = _pick_cycle(cfg.sat_stiffness, idx)
+ local sr = max(cfg.sat_r_min, c.r * r_scale)
+ local orbit_r = c.r * o_scale
+ local ang = (c.phase + (idx - 1) / count) % 1
+ local ox = cos(ang) * orbit_r
+ local oy = sin(ang) * orbit_r
+ return {
+  x = mid(cfg.min_x + sr, c.x + ox, cfg.max_x - sr),
+  y = mid(cfg.min_y + sr, c.y + oy, cfg.max_y - sr),
+  vx = 0,
+  vy = 0,
+  ox = ox,
+  oy = oy,
+  r = sr,
+  k = k,
+  ang = ang,
+  orbit_r = orbit_r,
+  orbit_speed = o_speed,
+  splay_dir = (idx % 2 == 1) and 1 or -1
+ }
+end
+
+function spawn_satellites(c, count)
+ count = count != nil and count or cfg.sat_count
+ c.sats = {}
+ for i = 1, count do
+  add(c.sats, make_satellite(c, i, count))
+ end
+end
+
+function make_cluster(x, y, r, temp, phase, sat_count)
  local c = {
   x = x,
   y = y,
@@ -19,8 +57,10 @@ function make_cluster(x, y, r, temp, phase)
   vy = 0,
   r = r or cfg.default_r,
   temp = temp != nil and temp or cfg.default_temp,
-  phase = phase or 0
+  phase = phase or 0,
+  sats = {}
  }
+ spawn_satellites(c, sat_count)
  update_cluster_bbox(c)
  return c
 end
@@ -28,7 +68,7 @@ end
 function init_physics()
  clusters = {}
  for s in all(cfg.cluster_seeds) do
-  add(clusters, make_cluster(s.x, s.y, s.r, s.temp, s.phase))
+  add(clusters, make_cluster(s.x, s.y, s.r, s.temp, s.phase, s.sat_count))
  end
 end
 

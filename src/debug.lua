@@ -45,6 +45,11 @@ function draw_debug()
     cfg.bbox_col
    )
   end
+  if c.sats != nil then
+   for s in all(c.sats) do
+    pset(s.x, s.y, cfg.sat_debug_col)
+   end
+  end
   pset(c.x, c.y, cfg.bg_col)
   print(flr(c.temp * 100), c.x - 3, c.y + 2, cfg.bg_col)
  end

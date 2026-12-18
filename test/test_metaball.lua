@@ -104,10 +104,15 @@ run_test("bottom wax pool spans bottom without gaps and supports neck pinch-off"
  assert_true(eval_field(64, 96, detached) < cfg.t_rim, "detached cluster pinches off cleanly")
 end)
 
-run_test("build_metaballs combines clusters and base_pool", function()
+run_test("build_metaballs combines clusters, satellites, and base_pool", function()
  init_physics()
+ local total_sats = 0
+ for c in all(clusters) do
+  total_sats += #c.sats
+ end
+ assert_true(total_sats >= #clusters * 2, "at least 2 satellites per cluster")
  local balls = build_metaballs()
- assert_eq(#balls, #clusters + #cfg.base_pool)
+ assert_eq(#balls, #clusters + total_sats + #cfg.base_pool)
 end)
 
 run_test("draw_metaballs renders core, rim, pool, and background", function()
@@ -119,7 +124,13 @@ run_test("draw_metaballs renders core, rim, pool, and background", function()
  assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool is core color")
  assert_eq(pget(2, 2), cfg.bg_col, "corner stays background color")
 
- local found_rim = pget(64 + 10, 50) == cfg.wax_rim_col or pget(64 + 11, 50) == cfg.wax_rim_col
+ local found_rim = false
+ for dx = 1, 28 do
+  if pget(64 + dx, 50) == cfg.wax_rim_col then
+   found_rim = true
+   break
+  end
+ end
  assert_true(found_rim, "cluster edge renders wax_rim_col")
 end)
 

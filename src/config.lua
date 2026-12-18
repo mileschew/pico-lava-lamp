@@ -12,6 +12,7 @@ cfg = {
  bbox_col = 1,          -- dark blue for debug bounding boxes
  zone_col = 5,          -- dark grey for debug zone lines
  text_col = 7,          -- white for debug text
+ sat_debug_col = 8,     -- red 1px satellite markers in debug view
 
  -- thermal zones (0 = top, 127 = bottom)
  cool_zone_y = 32,
@@ -67,13 +68,21 @@ cfg = {
  default_r = 12,
  default_temp = 0.25,   -- starts slightly cool so it sinks and starts cycling
  cluster_seeds = {
-  {x = 34, y = 104, r = 13, temp = 0.80, phase = 0.00},
-  {x = 64, y = 62,  r = 11, temp = 0.25, phase = 0.27},
-  {x = 94, y = 36,  r = 14, temp = 0.15, phase = 0.54},
-  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81},
-  {x = 24, y = 44,  r = 7,  temp = 0.70, phase = 0.15},
-  {x = 102, y = 84, r = 8,  temp = 0.35, phase = 0.68}
+  {x = 34, y = 104, r = 13, temp = 0.80, phase = 0.00, sat_count = 3},
+  {x = 64, y = 62,  r = 11, temp = 0.25, phase = 0.27, sat_count = 2},
+  {x = 94, y = 36,  r = 14, temp = 0.15, phase = 0.54, sat_count = 3},
+  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81, sat_count = 2},
+  {x = 24, y = 44,  r = 7,  temp = 0.70, phase = 0.15, sat_count = 2},
+  {x = 102, y = 84, r = 8,  temp = 0.35, phase = 0.68, sat_count = 2}
  },
+
+ -- satellite metaballs
+ sat_count = 2,
+ sat_r_min = 4.5,
+ sat_r_scales = {0.52, 0.46, 0.42},
+ sat_orbit_scales = {0.65, 0.78, 0.56},
+ sat_orbit_speeds = {0.0018, -0.0023, 0.0014},
+ sat_stiffness = {0.014, 0.010, 0.017},
 
  -- debug
  debug_default = true

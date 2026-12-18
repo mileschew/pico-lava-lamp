@@ -224,3 +224,20 @@ run_test("cluster bbox initializes and updates on movement", function()
  assert_eq(c.bbox.x0, flr(c.x - c.r * cfg.bbox_mult))
  assert_eq(c.bbox.x1, ceil(c.x + c.r * cfg.bbox_mult))
 end)
+
+run_test("init_physics spawns 2-3 valid satellites per cluster", function()
+ init_physics()
+ for c in all(clusters) do
+  assert_true(c.sats != nil, "cluster has sats list")
+  assert_true(#c.sats >= 2 and #c.sats <= 3, "each cluster has 2-3 satellites")
+  for s in all(c.sats) do
+   assert_true(s.r < c.r, "satellite smaller than parent")
+   assert_true(s.r >= cfg.sat_r_min, "satellite respects sat_r_min")
+   assert_true(s.k > 0, "satellite spring stiffness positive")
+   assert_true(s.orbit_r > 0, "satellite orbit radius positive")
+   assert_true(s.orbit_speed != 0, "satellite orbit speed non-zero")
+   assert_true(s.x >= cfg.min_x + s.r and s.x <= cfg.max_x - s.r, "sat x in bounds")
+   assert_true(s.y >= cfg.min_y + s.r and s.y <= cfg.max_y - s.r, "sat y in bounds")
+  end
+ end
+end)
