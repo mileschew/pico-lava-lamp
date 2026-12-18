@@ -192,3 +192,71 @@ run_test("collect_balls_in_rect keeps overlapping balls and skips distant ones",
  local empty = collect_balls_in_rect(list, 60, 60, 70, 70)
  assert_eq(#empty, 0)
 end)
+
+run_test("init_metaball populates display buffer and restores draw page", function()
+ init_physics()
+ cls(cfg.bg_col)
+ init_metaball()
+ assert_eq(peek(0x5f55), 0x60, "draw page must be restored to screen")
+ assert_eq(mb_band, 0)
+
+ memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
+ assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool rendered on frame 0")
+ local c1 = clusters[1]
+ assert_eq(pget(flr(c1.x), flr(c1.y)), cfg.wax_core_col, "cluster 1 rendered on frame 0")
+end)
+
+run_test("draw_metaballs_banded cycles bands and publishes updated clusters", function()
+ clusters = {make_cluster(32, 48, 12, 0.5)}
+ init_metaball()
+ cls(cfg.bg_col)
+
+ clusters[1].x = 96
+ clusters[1].y = 48
+ update_cluster_bbox(clusters[1])
+
+ local bands = cfg.render_bands
+ for step = 1, bands do
+  assert_eq(mb_band, (step - 1) % bands)
+  draw_metaballs_banded()
+  assert_eq(peek(0x5f55), 0x60, "draw page restored after band")
+ end
+
+ assert_eq(mb_band, 0, "band counter wraps back to 0")
+ assert_eq(pget(96, 48), cfg.wax_core_col, "new cluster position published after full pass")
+ assert_eq(pget(32, 48), cfg.bg_col, "old cluster position cleared")
+end)
+
+run_test("banded blit prevents debug overlay ghosting when toggled off", function()
+ init_physics()
+ init_metaball()
+
+ debug_enabled = true
+ draw_metaballs_banded()
+ draw_debug()
+ assert_eq(pget(2, cfg.cool_zone_y), cfg.zone_col, "zone line drawn while debug enabled")
+
+ debug_enabled = false
+ draw_metaballs_banded()
+ draw_debug()
+ assert_eq(pget(2, cfg.cool_zone_y), cfg.bg_col, "zone line vanishes cleanly without ghosting")
+end)
+
+run_test("banded renderer with mb_pool_cache matches exact eval_field", function()
+ clusters = {make_cluster(64, 98, 12, 0.8)}
+ init_metaball()
+ cls(cfg.bg_col)
+ memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
+
+ local all_balls = build_metaballs(clusters, cfg.base_pool)
+ local mismatches = 0
+ for py = 96, 127 do
+  for px = 32, 95 do
+   local expected = field_color(eval_field(px, py, all_balls))
+   if pget(px, py) != expected then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "pool cache matches exact eval_field pixel-for-pixel")
+end)

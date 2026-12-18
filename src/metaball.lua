@@ -1,4 +1,8 @@
--- metaball: 16.16-safe field evaluation and coarse preview renderer
+-- metaball: 16.16-safe field evaluation and coarse-to-fine banded renderer
+mb_band = 0
+mb_balls = nil
+mb_pool_cache = nil
+mb_pool_y0 = 128
 
 -- Precomputes scaled inverse-radii factors to keep squaring within 16.16 range.
 function make_field_ball(x, y, rx, ry)
@@ -112,9 +116,9 @@ function collect_balls_in_rect(balls, x0, y0, x1, y1)
  return out
 end
 
--- Evaluates the summed field over unpacked block arrays at a single corner.
-local function _eval_corner(px, py, n, bx, by, kx, ky, sr2, md2, cap)
- local sum = 0
+-- Evaluates the summed field (plus optional cached pool) at a single corner.
+local function _eval_corner(px, py, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+ local sum = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
  for i = 1, n do
   local sx = (px - bx[i]) * kx[i]
   local sy = (py - by[i]) * ky[i]
@@ -128,8 +132,123 @@ local function _eval_corner(px, py, n, bx, by, kx, ky, sr2, md2, cap)
  return sum
 end
 
--- Renders one horizontal strip [y0, y1] of 8x8 blocks with 1x1 edge subdivision.
-function render_metaball_row(y0, y1, balls)
+-- Renders a 4x4 (or clipped) sub-block at 1x1 pixel precision.
+local function _render_subblock_1x1(
+ qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sr2, md2, sy2,
+ t_rim, t_core, rim_col, core_col, cap, pool_cache
+)
+ if n == 0 then
+  if pool_cache == nil then return end
+  for py = qy0, qy1 do
+   local prow = pool_cache[py]
+   if prow != nil then
+    for px = qx0, qx1 do
+     local sum = prow[px]
+     if sum >= t_rim then
+      pset(px, py, sum >= t_core and core_col or rim_col)
+     end
+    end
+   end
+  end
+  return
+ end
+
+ if n == 1 then
+  local b1x, b1y = bx[1], by[1]
+  local k1x, k1y = kx[1], ky[1]
+  local s1r2, m1d2 = sr2[1], md2[1]
+  for py = qy0, qy1 do
+   local sy = (py - b1y) * k1y
+   local sy2_1 = sy * sy
+   local prow = pool_cache != nil and pool_cache[py] or nil
+   for px = qx0, qx1 do
+    local sx = (px - b1x) * k1x
+    local d2 = sx * sx + sy2_1
+    local sum = (prow != nil and prow[px] or 0) + (d2 <= m1d2 and cap or (s1r2 / d2))
+    if sum >= t_rim then
+     pset(px, py, sum >= t_core and core_col or rim_col)
+    end
+   end
+  end
+  return
+ end
+
+ for py = qy0, qy1 do
+  for i = 1, n do
+   local sy = (py - by[i]) * ky[i]
+   sy2[i] = sy * sy
+  end
+  local prow = pool_cache != nil and pool_cache[py] or nil
+  for px = qx0, qx1 do
+   local sum = prow != nil and prow[px] or 0
+   for i = 1, n do
+    local sx = (px - bx[i]) * kx[i]
+    local d2 = sx * sx + sy2[i]
+    if d2 <= md2[i] then
+     sum += cap
+    else
+     sum += sr2[i] / d2
+    end
+   end
+   if sum >= t_rim then
+    pset(px, py, sum >= t_core and core_col or rim_col)
+   end
+  end
+ end
+end
+
+-- Skips uniform empty quadrants, fast-fills solid core quadrants, or refines 1x1.
+local function _render_quadrant(
+ qx0, qy0, qx1, qy1, q00, q10, q01, q11,
+ n, bx, by, kx, ky, sr2, md2, sy2,
+ t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+)
+ if q00 < t_skip_4 and q10 < t_skip_4 and q01 < t_skip_4 and q11 < t_skip_4 then
+  return
+ end
+ if q00 >= t_solid_4 and q10 >= t_solid_4 and q01 >= t_solid_4 and q11 >= t_solid_4 then
+  rectfill(qx0, qy0, qx1, qy1, core_col)
+  return
+ end
+ _render_subblock_1x1(
+  qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sr2, md2, sy2,
+  t_rim, t_core, rim_col, core_col, cap, pool_cache
+ )
+end
+
+-- Precomputes static base-pool field values from aligned block row pool_y0 to bottom.
+function build_pool_cache(pool_list)
+ pool_list = pool_list or cfg.base_pool
+ local pool_balls = build_metaballs({}, pool_list)
+ local min_y0 = cfg.screen_h
+ local has_active = false
+ for b in all(pool_balls) do
+  if b.sr2 > 0 then
+   has_active = true
+   if b.y0 < min_y0 then min_y0 = b.y0 end
+  end
+ end
+ if not has_active then
+  return {}, cfg.screen_h
+ end
+
+ local bs = cfg.block_size
+ local pool_y0 = max(0, flr(min_y0 / bs) * bs)
+ local cache = {}
+ local w = cfg.screen_w - 1
+ local h = cfg.screen_h - 1
+ for py = pool_y0, h do
+  local row = {}
+  for px = 0, w do
+   row[px] = eval_field(px, py, pool_balls)
+  end
+  cache[py] = row
+ end
+ return cache, pool_y0
+end
+
+-- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks.
+function render_metaball_row(y0, y1, balls, pool_cache)
  local row_balls = {}
  for i = 1, #balls do
   local b = balls[i]
@@ -137,22 +256,25 @@ function render_metaball_row(y0, y1, balls)
    add(row_balls, b)
   end
  end
- if #row_balls == 0 then return end
+ local has_pool = pool_cache != nil and pool_cache[y0] != nil
+ if #row_balls == 0 and not has_pool then return end
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
  local t_skip = cfg.t_skip
+ local t_skip_4 = cfg.t_skip_4
  local t_rim = cfg.t_rim
  local t_core = cfg.t_core
+ local t_solid_4 = cfg.t_solid_4
  local t_solid = cfg.t_solid_core
  local rim_col = cfg.wax_rim_col
  local core_col = cfg.wax_core_col
  local cap = cfg.field_cap
  local rn = #row_balls
+ local bx, by, kx, ky, sr2, md2, sy2 = {}, {}, {}, {}, {}, {}, {}
 
  for x0 = 0, w, bs do
   local x1 = min(x0 + bs - 1, w)
-  local bx, by, kx, ky, sr2, md2 = {}, {}, {}, {}, {}, {}
   local n = 0
   for i = 1, rn do
    local b = row_balls[i]
@@ -167,38 +289,48 @@ function render_metaball_row(y0, y1, balls)
    end
   end
 
-  if n > 0 then
-   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, sr2, md2, cap)
-   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, sr2, md2, cap)
-   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, sr2, md2, cap)
-   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, sr2, md2, cap)
+  if n > 0 or has_pool then
+   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
 
    if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
     -- Empty block: pre-cleared background
    elseif c00 >= t_solid and c10 >= t_solid and c01 >= t_solid and c11 >= t_solid then
     rectfill(x0, y0, x1, y1, core_col)
    else
-    local sy2 = {}
-    for py = y0, y1 do
-     for i = 1, n do
-      local sy = (py - by[i]) * ky[i]
-      sy2[i] = sy * sy
-     end
-     for px = x0, x1 do
-      local sum = 0
-      for i = 1, n do
-       local sx = (px - bx[i]) * kx[i]
-       local d2 = sx * sx + sy2[i]
-       if d2 <= md2[i] then
-        sum += cap
-       else
-        sum += sr2[i] / d2
-       end
-      end
-      if sum >= t_rim then
-       pset(px, py, sum >= t_core and core_col or rim_col)
-      end
-     end
+    local xm = min(x0 + 4, x1)
+    local ym = min(y0 + 4, y1)
+    local x_mid = min(x0 + 3, x1)
+    local y_mid = min(y0 + 3, y1)
+    local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+    local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+    local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+    local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+    local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+
+    _render_quadrant(
+     x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
+     n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+    )
+    if xm <= x1 and x_mid < x1 then
+     _render_quadrant(
+      xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
+      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+     )
+    end
+    if ym <= y1 and y_mid < y1 then
+     _render_quadrant(
+      x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
+      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+     )
+    end
+    if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
+     _render_quadrant(
+      xm, ym, x1, y1, cmm, c1m, cm1, c11,
+      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+     )
     end
    end
   end
@@ -211,6 +343,48 @@ function draw_metaballs(balls)
  local bs = cfg.block_size
  local h = cfg.screen_h - 1
  for y0 = 0, h, bs do
-  render_metaball_row(y0, min(y0 + bs - 1, h), balls)
+  render_metaball_row(y0, min(y0 + bs - 1, h), balls, nil)
  end
+end
+
+-- Renders one interleaved band of 8x8 block rows into the spritesheet backbuffer.
+function render_metaball_band(band, bands, balls, pool_cache)
+ local bs = cfg.block_size
+ local w = cfg.screen_w - 1
+ local h = cfg.screen_h - 1
+ poke(0x5f55, 0x00)
+ for y0 = band * bs, h, bands * bs do
+  local y1 = min(y0 + bs - 1, h)
+  rectfill(0, y0, w, y1, cfg.bg_col)
+  render_metaball_row(y0, y1, balls, pool_cache)
+ end
+ poke(0x5f55, 0x60)
+end
+
+-- Pre-renders frame 0 into the backbuffer and display buffer so startup is tear-free.
+function init_metaball()
+ mb_band = 0
+ mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
+ mb_balls = build_metaballs(clusters, {})
+ for b = 0, cfg.render_bands - 1 do
+  render_metaball_band(b, cfg.render_bands, mb_balls, mb_pool_cache)
+ end
+ memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
+end
+
+-- Advances one render band per frame in off-screen RAM and blits the completed frame.
+function draw_metaballs_banded()
+ local bands = cfg.render_bands
+ if mb_pool_cache == nil then
+  mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
+ end
+ if mb_band == 0 or mb_balls == nil then
+  mb_balls = build_metaballs(clusters, {})
+ end
+ render_metaball_band(mb_band, bands, mb_balls, mb_pool_cache)
+ if mb_band == bands - 1 then
+  memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
+ end
+ mb_band = (mb_band + 1) % bands
+ memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
 end

@@ -2,6 +2,7 @@
 function _init()
  init_debug()
  init_physics()
+ init_metaball()
 end
 
 function _update()
@@ -10,7 +11,6 @@ function _update()
 end
 
 function _draw()
- cls(cfg.bg_col)
- draw_metaballs()
+ draw_metaballs_banded()
  draw_debug()
 end

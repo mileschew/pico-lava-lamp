@@ -44,12 +44,19 @@ cfg = {
  -- metaball rendering (phases 2-3)
  grid_step = 4,         -- 4x4 coarse preview grid (phase 2 legacy)
  block_size = 8,        -- 8x8 coarse-to-fine block size
- t_skip = 0.65,         -- conservative 4-corner skip threshold
+ render_bands = 3,      -- interleaved 8x8 block-row bands per full pass
+ backbuffer_addr = 0x0000,
+ display_buf_addr = 0x8000,
+ screen_addr = 0x6000,
+ screen_bytes = 0x2000,
+ t_skip = 0.65,         -- conservative 8x8 4-corner skip threshold
+ t_skip_4 = 0.80,       -- conservative 4x4 4-corner skip threshold
  t_rim = 1.0,           -- outer wax boundary threshold
  t_core = 1.8,          -- inner wax core threshold
- t_solid_core = 2.2,    -- conservative 4-corner solid-core threshold
+ t_solid_4 = 2.05,      -- conservative 4x4 4-corner solid-core threshold
+ t_solid_core = 2.2,    -- conservative 8x8 4-corner solid-core threshold
  field_cap = 64,        -- per-ball cap near center to avoid div-by-zero / overflow
- bbox_mult = 3.0,       -- influence reach multiplier on rx/ry for bbox culling
+ bbox_mult = 2.5,       -- influence reach multiplier on rx/ry for bbox culling
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},
