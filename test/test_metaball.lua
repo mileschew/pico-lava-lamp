@@ -222,6 +222,10 @@ run_test("draw_metaballs_banded cycles bands and publishes updated clusters", fu
 
  clusters[1].x = 96
  clusters[1].y = 48
+ for s in all(clusters[1].sats) do
+  s.x = 96 + s.ox
+  s.y = 48 + s.oy
+ end
  update_cluster_bbox(clusters[1])
 
  local bands = cfg.render_bands
