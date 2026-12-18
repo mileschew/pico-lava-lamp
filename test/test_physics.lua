@@ -241,3 +241,71 @@ run_test("init_physics spawns 2-3 valid satellites per cluster", function()
   end
  end
 end)
+
+run_test("satellites follow moved parent sluggishly and drift offsets", function()
+ local c = make_cluster(64, 64, 12, 0.5, 0, 2)
+ local s = c.sats[1]
+ local start_ox, start_oy = s.ox, s.oy
+ c.x = 90
+ c.y = 40
+ local target_x = c.x + s.ox
+ local target_y = c.y + s.oy
+ local d0 = safe_dist(target_x - s.x, target_y - s.y)
+
+ update_cluster_satellites(c)
+ local d1 = safe_dist(c.x + s.ox - s.x, c.y + s.oy - s.y)
+ assert_true(d1 < d0, "satellite moves toward parent target")
+ assert_true(d1 > d0 * 0.5, "sluggish spring does not teleport to target in 1 tick")
+
+ for t = 1, 15 do
+  update_cluster_satellites(c)
+ end
+ assert_true(abs(s.ox - start_ox) > 0.05 or abs(s.oy - start_oy) > 0.05, "local offset drifts over ticks")
+
+ local prev_dist = safe_dist(c.x + s.ox - s.x, c.y + s.oy - s.y)
+ for t = 1, 80 do
+  update_cluster_satellites(c)
+ end
+ local end_dist = safe_dist(c.x + s.ox - s.x, c.y + s.oy - s.y)
+ assert_true(end_dist < prev_dist, "damped spring settles without runaway oscillation")
+end)
+
+run_test("satellites clamp to all 4 screen walls and stay bounded over 600 ticks", function()
+ local c = make_cluster(64, 64, 12, 0.5, 0, 1)
+ local s = c.sats[1]
+
+ s.x = cfg.min_x - 10
+ s.vx = -2
+ clamp_satellite_bounds(s)
+ assert_eq(s.x, cfg.min_x + s.r)
+ assert_eq(s.vx, 0)
+
+ s.x = cfg.max_x + 10
+ s.vx = 2
+ clamp_satellite_bounds(s)
+ assert_eq(s.x, cfg.max_x - s.r)
+ assert_eq(s.vx, 0)
+
+ s.y = cfg.min_y - 10
+ s.vy = -2
+ clamp_satellite_bounds(s)
+ assert_eq(s.y, cfg.min_y + s.r)
+ assert_eq(s.vy, 0)
+
+ s.y = cfg.max_y + 10
+ s.vy = 2
+ clamp_satellite_bounds(s)
+ assert_eq(s.y, cfg.max_y - s.r)
+ assert_eq(s.vy, 0)
+
+ init_physics()
+ for t = 1, 600 do
+  update_physics()
+  for cl in all(clusters) do
+   for sat in all(cl.sats) do
+    assert_true(sat.x >= cfg.min_x + sat.r and sat.x <= cfg.max_x - sat.r, "sat x in bounds")
+    assert_true(sat.y >= cfg.min_y + sat.r and sat.y <= cfg.max_y - sat.r, "sat y in bounds")
+   end
+  end
+ end
+end)

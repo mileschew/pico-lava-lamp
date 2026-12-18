@@ -83,6 +83,7 @@ cfg = {
  sat_orbit_scales = {0.65, 0.78, 0.56},
  sat_orbit_speeds = {0.0018, -0.0023, 0.0014},
  sat_stiffness = {0.014, 0.010, 0.017},
+ sat_drag = 0.82,
 
  -- debug
  debug_default = true

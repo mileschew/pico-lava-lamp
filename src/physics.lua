@@ -155,10 +155,36 @@ function clamp_cluster_bounds(c)
  end
 end
 
+function clamp_satellite_bounds(s)
+ clamp_cluster_bounds(s)
+end
+
+function update_satellite(c, s)
+ s.ang = (s.ang + s.orbit_speed) % 1
+ local ox = cos(s.ang) * s.orbit_r
+ local oy = sin(s.ang) * s.orbit_r
+ s.ox = ox
+ s.oy = oy
+
+ s.vx = (s.vx + (c.x + ox - s.x) * s.k) * cfg.sat_drag
+ s.vy = (s.vy + (c.y + oy - s.y) * s.k) * cfg.sat_drag
+ s.x += s.vx
+ s.y += s.vy
+ clamp_satellite_bounds(s)
+end
+
+function update_cluster_satellites(c)
+ if c.sats == nil or #c.sats == 0 then return end
+ for s in all(c.sats) do
+  update_satellite(c, s)
+ end
+end
+
 function update_cluster(c)
  update_cluster_temp(c)
  update_cluster_motion(c)
  clamp_cluster_bounds(c)
+ update_cluster_satellites(c)
  update_cluster_bbox(c)
 end
 
