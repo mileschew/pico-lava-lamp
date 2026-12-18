@@ -9,6 +9,7 @@ cfg = {
  wax_col = 11,          -- light green
  wax_rim_col = 3,       -- dark green outer wax rim
  wax_core_col = 11,     -- light green brighter inner wax core
+ bbox_col = 1,          -- dark blue for debug bounding boxes
  zone_col = 5,          -- dark grey for debug zone lines
  text_col = 7,          -- white for debug text
 
@@ -45,6 +46,7 @@ cfg = {
  t_rim = 1.0,           -- outer wax boundary threshold
  t_core = 1.8,          -- inner wax core threshold
  field_cap = 64,        -- per-ball cap near center to avoid div-by-zero / overflow
+ bbox_mult = 3.0,       -- influence reach multiplier on rx/ry for bbox culling
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},

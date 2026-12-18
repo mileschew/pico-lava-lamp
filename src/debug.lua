@@ -36,6 +36,15 @@ function draw_debug()
  line(0, cfg.heat_zone_y, cfg.max_x, cfg.heat_zone_y, cfg.zone_col)
 
  for c in all(clusters) do
+  if c.bbox != nil then
+   rect(
+    mid(0, c.bbox.x0, 127),
+    mid(0, c.bbox.y0, 127),
+    mid(0, c.bbox.x1, 127),
+    mid(0, c.bbox.y1, 127),
+    cfg.bbox_col
+   )
+  end
   pset(c.x, c.y, cfg.bg_col)
   print(flr(c.temp * 100), c.x - 3, c.y + 2, cfg.bg_col)
  end

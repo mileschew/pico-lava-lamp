@@ -124,3 +124,39 @@ run_test("draw_metaballs renders core, rim, pool, and background on 4x4 grid", f
  local found_rim = pget(64 + 10, 50) == cfg.wax_rim_col or pget(64 + 11, 50) == cfg.wax_rim_col
  assert_true(found_rim, "cluster edge renders wax_rim_col")
 end)
+
+run_test("make_field_ball computes influence bbox and empty box for invalid radii", function()
+ local b = make_field_ball(64, 50, 12)
+ assert_eq(b.x0, flr(64 - 12 * cfg.bbox_mult))
+ assert_eq(b.y0, flr(50 - 12 * cfg.bbox_mult))
+ assert_eq(b.x1, ceil(64 + 12 * cfg.bbox_mult))
+ assert_eq(b.y1, ceil(50 + 12 * cfg.bbox_mult))
+
+ local z = make_field_ball(10, 10, 0, 10)
+ assert_true(z.x0 > z.x1 and z.y0 > z.y1, "zero-radius ball has empty bbox")
+end)
+
+run_test("bbox_overlaps handles overlapping, touching, disjoint, and empty boxes", function()
+ local b = make_field_ball(50, 50, 10)
+ assert_true(bbox_overlaps(b, 45, 45, 55, 55), "interior overlap")
+ assert_true(bbox_overlaps(b, b.x1, b.y1, b.x1 + 8, b.y1 + 8), "touching corner overlaps")
+ assert_true(not bbox_overlaps(b, b.x1 + 1, 0, b.x1 + 8, 127), "disjoint to the right")
+ assert_true(not bbox_overlaps(b, 0, b.y1 + 1, 127, b.y1 + 8), "disjoint below")
+
+ local z = make_field_ball(50, 50, 0)
+ assert_true(not bbox_overlaps(z, 0, 0, 127, 127), "empty bbox never overlaps")
+end)
+
+run_test("collect_balls_in_rect keeps overlapping balls and skips distant ones", function()
+ local near = make_field_ball(20, 20, 8)
+ local far = make_field_ball(110, 110, 8)
+ local zero = make_field_ball(20, 20, 0)
+ local list = {near, far, zero}
+
+ local hit = collect_balls_in_rect(list, 0, 0, 31, 31)
+ assert_eq(#hit, 1)
+ assert_eq(hit[1].x, 20)
+
+ local empty = collect_balls_in_rect(list, 60, 60, 70, 70)
+ assert_eq(#empty, 0)
+end)

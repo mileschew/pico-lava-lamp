@@ -207,3 +207,20 @@ run_test("multi-cluster 600-tick simulation stays bounded and wanders", function
   assert_true(moved_x[i], "cluster must drift horizontally")
  end
 end)
+
+run_test("cluster bbox initializes and updates on movement", function()
+ local c = make_cluster(40, 50, 12, 0.8)
+ assert_true(c.bbox != nil, "bbox must initialize on make_cluster")
+ assert_true(c.bbox.x0 < c.x - c.r, "bbox x0 encloses radius")
+ assert_true(c.bbox.x1 > c.x + c.r, "bbox x1 encloses radius")
+ assert_true(c.bbox.y0 < c.y - c.r, "bbox y0 encloses radius")
+ assert_true(c.bbox.y1 > c.y + c.r, "bbox y1 encloses radius")
+
+ local prev_y0 = c.bbox.y0
+ for t = 1, 20 do
+  update_cluster(c)
+ end
+ assert_true(c.bbox.y0 < prev_y0, "bbox moves upward with rising cluster")
+ assert_eq(c.bbox.x0, flr(c.x - c.r * cfg.bbox_mult))
+ assert_eq(c.bbox.x1, ceil(c.x + c.r * cfg.bbox_mult))
+end)

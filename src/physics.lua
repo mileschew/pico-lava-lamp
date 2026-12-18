@@ -1,8 +1,18 @@
 -- physics: thermal clusters and simulation
 clusters = {}
 
+function update_cluster_bbox(c)
+ local reach = c.r * cfg.bbox_mult
+ c.bbox = {
+  x0 = flr(c.x - reach),
+  y0 = flr(c.y - reach),
+  x1 = ceil(c.x + reach),
+  y1 = ceil(c.y + reach)
+ }
+end
+
 function make_cluster(x, y, r, temp, phase)
- return {
+ local c = {
   x = x,
   y = y,
   vx = 0,
@@ -11,6 +21,8 @@ function make_cluster(x, y, r, temp, phase)
   temp = temp != nil and temp or cfg.default_temp,
   phase = phase or 0
  }
+ update_cluster_bbox(c)
+ return c
 end
 
 function init_physics()
@@ -107,6 +119,7 @@ function update_cluster(c)
  update_cluster_temp(c)
  update_cluster_motion(c)
  clamp_cluster_bounds(c)
+ update_cluster_bbox(c)
 end
 
 function update_physics()
