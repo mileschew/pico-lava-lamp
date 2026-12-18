@@ -34,6 +34,9 @@ cfg = {
  wander_force = 0.003,  -- gentle horizontal acceleration per tick
  repel_margin = 1.0,    -- multiplier on (r1 + r2) where soft repulsion begins
  repel_strength = 0.02, -- mild anchor-to-anchor push at full overlap
+ repel_margin_midair = 1.5,   -- wider repulsion reach above heat_zone_y
+ repel_strength_midair = 0.04,-- gentle midair deflection for passing roll-off
+ repel_ramp_h = 24,           -- vertical ramp band above heat_zone_y (96 -> 72)
  dist_scale = 4,        -- divisor before squaring to prevent 16.16 overflow
 
  -- bounds (tunable so phase 2 base pool can allow deeper sinking)

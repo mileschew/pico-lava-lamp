@@ -93,21 +93,35 @@ function safe_dist(dx, dy)
  return sqrt(sx * sx + sy * sy) * s
 end
 
+function repel_params(a, b)
+ local avg_y = (a.y + b.y) * 0.5
+ local t
+ if cfg.repel_ramp_h <= 0 then
+  t = avg_y < cfg.heat_zone_y and 1 or 0
+ else
+  t = mid(0, (cfg.heat_zone_y - avg_y) / cfg.repel_ramp_h, 1)
+ end
+ local margin = cfg.repel_margin + (cfg.repel_margin_midair - cfg.repel_margin) * t
+ local strength = cfg.repel_strength + (cfg.repel_strength_midair - cfg.repel_strength) * t
+ return margin, strength
+end
+
 function repel_pair(a, b)
  local dx = b.x - a.x
  local dy = b.y - a.y
- local min_dist = (a.r + b.r) * cfg.repel_margin
+ local margin, strength = repel_params(a, b)
+ local min_dist = (a.r + b.r) * margin
  local dist = safe_dist(dx, dy)
  if dist >= min_dist then return end
 
  local nx, ny, force
  if dist < 0.01 then
   nx, ny = 1, 0
-  force = cfg.repel_strength
+  force = strength
  else
   nx = dx / dist
   ny = dy / dist
-  force = ((min_dist - dist) / min_dist) * cfg.repel_strength
+  force = ((min_dist - dist) / min_dist) * strength
  end
 
  local fx = nx * force
