@@ -22,10 +22,10 @@ run_test("pico-8 map builtin is not shadowed", function()
  assert_eq(type(map), "function", "map builtin must remain a function")
 end)
 
-run_test("init_physics spawns 3-4 varied clusters within bounds", function()
+run_test("init_physics spawns varied clusters within bounds", function()
  init_physics()
  assert_eq(#clusters, #cfg.cluster_seeds)
- assert_true(#clusters >= 3 and #clusters <= 4, "must spawn 3-4 clusters")
+ assert_true(#clusters >= 3 and #clusters <= 6, "must spawn 3-6 clusters")
 
  local radii = {}
  local temps = {}

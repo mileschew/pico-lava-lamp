@@ -4,21 +4,21 @@ run_test("make_field_ball handles circles, ellipses, and non-positive radii", fu
  local c = make_field_ball(64, 64, 12)
  assert_eq(c.rx, 12)
  assert_eq(c.ry, 12)
- assert_true(c.sr2 > 0, "circle sr2 must be positive")
+ assert_true(c.w > 0, "circle weight must be positive")
  assert_true(c.kx > 0 and c.ky > 0, "circle scale factors positive")
 
  local e = make_field_ball(46, 128, 26, 11)
  assert_eq(e.rx, 26)
  assert_eq(e.ry, 11)
- assert_true(e.sr2 > 0, "ellipse sr2 must be positive")
+ assert_true(e.w > 0, "ellipse weight must be positive")
  assert_true(e.kx < e.ky, "wide ellipse kx must be smaller than ky")
 
  local z = make_field_ball(10, 10, 0, 10)
- assert_eq(z.sr2, 0)
+ assert_eq(z.w, 0)
  assert_eq(ball_field(10, 10, z), 0)
 
  local neg = make_field_ball(10, 10, 10, -4)
- assert_eq(neg.sr2, 0)
+ assert_eq(neg.w, 0)
  assert_eq(ball_field(10, 10, neg), 0)
 end)
 
@@ -33,35 +33,33 @@ run_test("ball_field and eval_field equal ~1.0 on circle and ellipse boundaries"
  assert_near(ball_field(46, 80 + 11, eb), 1.0, 0.01, "ellipse +ry boundary")
 end)
 
-run_test("metaball field has monotonic radial falloff", function()
+run_test("metaball field has monotonic radial falloff and compact cutoff", function()
  local b = make_field_ball(64, 64, 12)
  local f_in = ball_field(64 + 6, 64, b)
  local f_edge = ball_field(64 + 12, 64, b)
- local f_out = ball_field(64 + 24, 64, b)
+ local f_out = ball_field(64 + 18, 64, b)
+ local f_cut = ball_field(64 + 12 * cfg.bbox_mult, 64, b)
  assert_true(f_in > f_edge, "inside field > edge field")
  assert_true(f_edge > f_out, "edge field > outside field")
- assert_true(f_out > 0, "outside field stays positive")
+ assert_true(f_out > 0, "mid-tail field stays positive")
+ assert_eq(f_cut, 0, "field reaches exact 0 at compact support boundary")
 end)
 
-run_test("center singularity and sub-pixel offsets cap cleanly at field_cap", function()
+run_test("center and sub-pixel offsets stay bounded cleanly at ball weight", function()
  local b = make_field_ball(64, 64, 12)
- assert_eq(ball_field(64, 64, b), cfg.field_cap, "exact center capped")
- assert_eq(ball_field(64.01, 64, b), cfg.field_cap, "sub-pixel offset capped")
- assert_eq(eval_field(64, 64, {b}), cfg.field_cap, "eval_field center capped")
+ assert_near(ball_field(64, 64, b), b.w, 0.001, "exact center equals ball weight")
+ assert_true(ball_field(64.01, 64, b) <= b.w, "sub-pixel offset bounded by ball weight")
+ assert_near(eval_field(64, 64, {b}), b.w, 0.001, "eval_field center equals ball weight")
 end)
 
-run_test("max screen separation stays positive without 16.16 overflow", function()
+run_test("max screen separation returns zero without 16.16 overflow", function()
  local c = make_field_ball(0, 0, 14)
- local f_c127 = ball_field(127, 127, c)
- local f_c128 = ball_field(128, 132, c)
- assert_true(f_c127 > 0 and f_c127 < 0.1, "circle (127,127) safe")
- assert_true(f_c128 > 0 and f_c128 < 0.1, "circle (128,132) safe")
+ assert_eq(ball_field(127, 127, c), 0, "circle (127,127) safely zero")
+ assert_eq(ball_field(128, 132, c), 0, "circle (128,132) safely zero")
 
  local e = make_field_ball(0, 0, 26, 11)
- local f_e127 = ball_field(127, 127, e)
- local f_e128 = ball_field(128, 132, e)
- assert_true(f_e127 > 0 and f_e127 < 0.1, "ellipse (127,127) safe")
- assert_true(f_e128 > 0 and f_e128 < 0.1, "ellipse (128,132) safe")
+ assert_eq(ball_field(127, 127, e), 0, "ellipse (127,127) safely zero")
+ assert_eq(ball_field(128, 132, e), 0, "ellipse (128,132) safely zero")
 end)
 
 run_test("superposition creates gooey bridge between nearby balls", function()
@@ -329,4 +327,56 @@ run_test("full banded pass with debug overlay off renders cleanly without text",
  assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool renders cleanly")
  local c1 = clusters[1]
  assert_eq(pget(flr(c1.x), flr(c1.y)), cfg.wax_core_col, "cluster renders cleanly")
+end)
+
+run_test("no discontinuity across y=95..96 border between middle and lower sections", function()
+ clusters = {make_cluster(64, 82, 12, 0.5)}
+ init_metaball()
+ cls(cfg.bg_col)
+ memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
+
+ local p95 = mb_pool_cache[95] and mb_pool_cache[95][64] or 0
+ local p96 = mb_pool_cache[96] and mb_pool_cache[96][64] or 0
+ assert_eq(p95, 0, "pool cache zero at y=95")
+ assert_eq(p96, 0, "pool cache smoothly zero at y=96")
+
+ local all_balls = build_metaballs(clusters, cfg.base_pool)
+ local mismatches = 0
+ for py = 68, 127 do
+  for px = 40, 88 do
+   if pget(px, py) != field_color(eval_field(px, py, all_balls)) then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "all pixels across y=68..127 match exact 1px field")
+
+ local transitions = 0
+ local prev_wax = pget(64, 82) != cfg.bg_col
+ for py = 83, 102 do
+  local cur_wax = pget(64, py) != cfg.bg_col
+  if cur_wax != prev_wax then
+   transitions += 1
+   prev_wax = cur_wax
+  end
+ end
+ assert_true(transitions <= 1, "no detached green island below y=96 on centerline")
+end)
+
+run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_field", function()
+ init_physics()
+ init_metaball()
+ cls(cfg.bg_col)
+ memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
+
+ local all_balls = build_metaballs(clusters, cfg.base_pool)
+ local mismatches = 0
+ for py = 0, 127 do
+  for px = 0, 127 do
+   if pget(px, py) != field_color(eval_field(px, py, all_balls)) then
+    mismatches += 1
+   end
+  end
+ end
+ assert_eq(mismatches, 0, "all 16384 pixels match exact eval_field")
 end)

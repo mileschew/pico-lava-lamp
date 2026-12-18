@@ -4,23 +4,23 @@ mb_balls = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
 
--- Precomputes scaled inverse-radii factors to keep squaring within 16.16 range.
+-- Returns normalization weight so f(q) = w * (1 - q)^2 equals 1.0 at radius r.
+function field_weight()
+ local m = cfg.bbox_mult
+ local t = 1 - 1 / (m * m)
+ return 1 / (t * t)
+end
+
+-- Precomputes compact-support inverse-extent factors and influence bbox.
 function make_field_ball(x, y, rx, ry)
  ry = ry or rx
  if not rx or rx <= 0 or ry <= 0 then
   return {
    x = x, y = y, rx = 0, ry = 0,
-   kx = 0, ky = 0, sr2 = 0, min_d2 = 0,
+   kx = 0, ky = 0, w = 0,
    x0 = 1, y0 = 1, x1 = 0, y1 = 0
   }
  end
- local inv_s = 1 / cfg.dist_scale
- local r_min = min(rx, ry)
- local kx = (r_min / rx) * inv_s
- local ky = (r_min / ry) * inv_s
- local sr = r_min * inv_s
- local sr2 = sr * sr
- local min_d2 = sr2 / cfg.field_cap
  local m = cfg.bbox_mult
  local half_x = rx * m
  local half_y = ry * m
@@ -29,10 +29,9 @@ function make_field_ball(x, y, rx, ry)
   y = y,
   rx = rx,
   ry = ry,
-  kx = kx,
-  ky = ky,
-  sr2 = sr2,
-  min_d2 = min_d2,
+  kx = 1 / half_x,
+  ky = 1 / half_y,
+  w = field_weight(),
   x0 = flr(x - half_x),
   y0 = flr(y - half_y),
   x1 = ceil(x + half_x),
@@ -40,33 +39,34 @@ function make_field_ball(x, y, rx, ry)
  }
 end
 
--- Evaluates a single ball's field contribution at (px, py).
+-- Evaluates a single ball's compact-support field contribution at (px, py).
 function ball_field(px, py, b)
- if b.sr2 == nil then
+ if b.w == nil then
   b = make_field_ball(b.x, b.y, b.rx or b.r, b.ry or b.r)
  end
- if b.sr2 <= 0 then return 0 end
+ if b.w <= 0 or px < b.x0 or px > b.x1 or py < b.y0 or py > b.y1 then
+  return 0
+ end
  local sx = (px - b.x) * b.kx
  local sy = (py - b.y) * b.ky
- local d2 = sx * sx + sy * sy
- if d2 <= b.min_d2 then return cfg.field_cap end
- return b.sr2 / d2
+ local q = sx * sx + sy * sy
+ if q >= 1 then return 0 end
+ local t = 1 - q
+ return t * t * b.w
 end
 
 -- Sums field contributions from all precomputed balls at (px, py).
 function eval_field(px, py, balls)
  local sum = 0
- local cap = cfg.field_cap
  for i = 1, #balls do
   local b = balls[i]
-  if b.sr2 > 0 then
+  if b.w > 0 and px >= b.x0 and px <= b.x1 and py >= b.y0 and py <= b.y1 then
    local sx = (px - b.x) * b.kx
    local sy = (py - b.y) * b.ky
-   local d2 = sx * sx + sy * sy
-   if d2 <= b.min_d2 then
-    sum += cap
-   else
-    sum += b.sr2 / d2
+   local q = sx * sx + sy * sy
+   if q < 1 then
+    local t = 1 - q
+    sum += t * t * b.w
    end
   end
  end
@@ -109,7 +109,7 @@ function collect_balls_in_rect(balls, x0, y0, x1, y1)
  local out = {}
  for i = 1, #balls do
   local b = balls[i]
-  if b.sr2 > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
+  if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
    add(out, b)
   end
  end
@@ -117,25 +117,25 @@ function collect_balls_in_rect(balls, x0, y0, x1, y1)
 end
 
 -- Evaluates the summed field (plus optional cached pool) at a single corner.
-local function _eval_corner(px, py, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
- local sum = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
+local function _eval_corner(px, py, n, bx, by, kx, ky, fw, pool_cache)
+ local pval = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
+ local csum = 0
  for i = 1, n do
   local sx = (px - bx[i]) * kx[i]
   local sy = (py - by[i]) * ky[i]
-  local d2 = sx * sx + sy * sy
-  if d2 <= md2[i] then
-   sum += cap
-  else
-   sum += sr2[i] / d2
+  local q = sx * sx + sy * sy
+  if q < 1 then
+   local t = 1 - q
+   csum += t * t
   end
  end
- return sum
+ return pval + csum * fw
 end
 
 -- Renders a 4x4 (or clipped) sub-block at 1x1 pixel precision.
 local function _render_subblock_1x1(
- qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sr2, md2, sy2,
- t_rim, t_core, rim_col, core_col, cap, pool_cache
+ qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sy2,
+ t_rim, t_core, rim_col, core_col, fw, pool_cache
 )
  if n == 0 then
   if pool_cache == nil then return end
@@ -156,15 +156,21 @@ local function _render_subblock_1x1(
  if n == 1 then
   local b1x, b1y = bx[1], by[1]
   local k1x, k1y = kx[1], ky[1]
-  local s1r2, m1d2 = sr2[1], md2[1]
   for py = qy0, qy1 do
    local sy = (py - b1y) * k1y
    local sy2_1 = sy * sy
    local prow = pool_cache != nil and pool_cache[py] or nil
    for px = qx0, qx1 do
-    local sx = (px - b1x) * k1x
-    local d2 = sx * sx + sy2_1
-    local sum = (prow != nil and prow[px] or 0) + (d2 <= m1d2 and cap or (s1r2 / d2))
+    local pval = prow != nil and prow[px] or 0
+    local sum = pval
+    if sy2_1 < 1 then
+     local sx = (px - b1x) * k1x
+     local q = sx * sx + sy2_1
+     if q < 1 then
+      local t = 1 - q
+      sum += t * t * fw
+     end
+    end
     if sum >= t_rim then
      pset(px, py, sum >= t_core and core_col or rim_col)
     end
@@ -180,16 +186,17 @@ local function _render_subblock_1x1(
   end
   local prow = pool_cache != nil and pool_cache[py] or nil
   for px = qx0, qx1 do
-   local sum = prow != nil and prow[px] or 0
+   local pval = prow != nil and prow[px] or 0
+   local csum = 0
    for i = 1, n do
     local sx = (px - bx[i]) * kx[i]
-    local d2 = sx * sx + sy2[i]
-    if d2 <= md2[i] then
-     sum += cap
-    else
-     sum += sr2[i] / d2
+    local q = sx * sx + sy2[i]
+    if q < 1 then
+     local t = 1 - q
+     csum += t * t
     end
    end
+   local sum = pval + csum * fw
    if sum >= t_rim then
     pset(px, py, sum >= t_core and core_col or rim_col)
    end
@@ -200,8 +207,8 @@ end
 -- Skips uniform empty quadrants, fast-fills solid core quadrants, or refines 1x1.
 local function _render_quadrant(
  qx0, qy0, qx1, qy1, q00, q10, q01, q11,
- n, bx, by, kx, ky, sr2, md2, sy2,
- t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+ n, bx, by, kx, ky, sy2,
+ t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
 )
  if q00 < t_skip_4 and q10 < t_skip_4 and q01 < t_skip_4 and q11 < t_skip_4 then
   return
@@ -211,25 +218,30 @@ local function _render_quadrant(
   return
  end
  _render_subblock_1x1(
-  qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sr2, md2, sy2,
-  t_rim, t_core, rim_col, core_col, cap, pool_cache
+  qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sy2,
+  t_rim, t_core, rim_col, core_col, fw, pool_cache
  )
 end
 
--- Precomputes static base-pool field values from aligned block row pool_y0 to bottom.
+-- Precomputes static compact-support base-pool field values from pool_y0 to bottom.
 function build_pool_cache(pool_list)
  pool_list = pool_list or cfg.base_pool
  local pool_balls = build_metaballs({}, pool_list)
+ local bx, by, kx, ky, sy2 = {}, {}, {}, {}, {}
+ local n = 0
  local min_y0 = cfg.screen_h
- local has_active = false
  for b in all(pool_balls) do
-  if b.sr2 > 0 then
-   has_active = true
+  if b.w > 0 then
+   n += 1
+   bx[n] = b.x
+   by[n] = b.y
+   kx[n] = b.kx
+   ky[n] = b.ky
    if b.y0 < min_y0 then min_y0 = b.y0 end
   end
  end
- if not has_active then
-  return {}, cfg.screen_h
+ if n == 0 then
+  return {vis_y0 = cfg.screen_h}, cfg.screen_h
  end
 
  local bs = cfg.block_size
@@ -237,14 +249,38 @@ function build_pool_cache(pool_list)
  local cache = {}
  local w = cfg.screen_w - 1
  local h = cfg.screen_h - 1
+ local fw = field_weight()
+ local t_skip = cfg.t_skip
+ local min_vis_y = cfg.screen_h
+
  for py = pool_y0, h do
+  for i = 1, n do
+   local sy = (py - by[i]) * ky[i]
+   sy2[i] = sy * sy
+  end
   local row = {}
   for px = 0, w do
-   row[px] = eval_field(px, py, pool_balls)
+   local csum = 0
+   for i = 1, n do
+    local sx = (px - bx[i]) * kx[i]
+    local q = sx * sx + sy2[i]
+    if q < 1 then
+     local t = 1 - q
+     csum += t * t
+    end
+   end
+   local sum = csum * fw
+   row[px] = sum
+   if py < min_vis_y and sum >= t_skip then
+    min_vis_y = py
+   end
   end
   cache[py] = row
  end
- return cache, pool_y0
+
+ local vis_y0 = min_vis_y < cfg.screen_h and max(0, flr(min_vis_y / bs) * bs) or cfg.screen_h
+ cache.vis_y0 = vis_y0
+ return cache, vis_y0
 end
 
 -- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks.
@@ -252,12 +288,12 @@ function render_metaball_row(y0, y1, balls, pool_cache)
  local row_balls = {}
  for i = 1, #balls do
   local b = balls[i]
-  if b.sr2 > 0 and b.y0 <= y1 and b.y1 >= y0 then
+  if b.w > 0 and b.y0 <= y1 and b.y1 >= y0 then
    add(row_balls, b)
   end
  end
- local has_pool = pool_cache != nil and pool_cache[y0] != nil
- if #row_balls == 0 and not has_pool then return end
+ local has_vis_pool = pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
+ if #row_balls == 0 and not has_vis_pool then return end
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
@@ -269,9 +305,9 @@ function render_metaball_row(y0, y1, balls, pool_cache)
  local t_solid = cfg.t_solid_core
  local rim_col = cfg.wax_rim_col
  local core_col = cfg.wax_core_col
- local cap = cfg.field_cap
+ local fw = field_weight()
  local rn = #row_balls
- local bx, by, kx, ky, sr2, md2, sy2 = {}, {}, {}, {}, {}, {}, {}
+ local bx, by, kx, ky, sy2 = {}, {}, {}, {}, {}
 
  for x0 = 0, w, bs do
   local x1 = min(x0 + bs - 1, w)
@@ -284,16 +320,14 @@ function render_metaball_row(y0, y1, balls, pool_cache)
     by[n] = b.y
     kx[n] = b.kx
     ky[n] = b.ky
-    sr2[n] = b.sr2
-    md2[n] = b.min_d2
    end
   end
 
-  if n > 0 or has_pool then
-   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+  if n > 0 or has_vis_pool then
+   local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, fw, pool_cache)
+   local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, fw, pool_cache)
+   local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, fw, pool_cache)
+   local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, fw, pool_cache)
 
    if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
     -- Empty block: pre-cleared background
@@ -304,32 +338,32 @@ function render_metaball_row(y0, y1, balls, pool_cache)
     local ym = min(y0 + 4, y1)
     local x_mid = min(x0 + 3, x1)
     local y_mid = min(y0 + 3, y1)
-    local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-    local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-    local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-    local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
-    local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, sr2, md2, cap, pool_cache)
+    local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, fw, pool_cache)
+    local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, fw, pool_cache)
+    local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, fw, pool_cache)
+    local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, fw, pool_cache)
+    local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, fw, pool_cache)
 
     _render_quadrant(
      x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
-     n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+     n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
     )
     if xm <= x1 and x_mid < x1 then
      _render_quadrant(
       xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
-      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
      )
     end
     if ym <= y1 and y_mid < y1 then
      _render_quadrant(
       x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
-      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
      )
     end
     if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
      _render_quadrant(
       xm, ym, x1, y1, cmm, c1m, cm1, c11,
-      n, bx, by, kx, ky, sr2, md2, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, cap, pool_cache
+      n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
      )
     end
    end

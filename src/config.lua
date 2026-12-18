@@ -49,14 +49,13 @@ cfg = {
  display_buf_addr = 0x8000,
  screen_addr = 0x6000,
  screen_bytes = 0x2000,
- t_skip = 0.65,         -- conservative 8x8 4-corner skip threshold
- t_skip_4 = 0.80,       -- conservative 4x4 4-corner skip threshold
+ t_skip = 0.70,         -- conservative 8x8 4-corner skip threshold
+ t_skip_4 = 0.85,       -- conservative 4x4 4-corner skip threshold
  t_rim = 1.0,           -- outer wax boundary threshold
- t_core = 1.8,          -- inner wax core threshold
- t_solid_4 = 2.05,      -- conservative 4x4 4-corner solid-core threshold
- t_solid_core = 2.2,    -- conservative 8x8 4-corner solid-core threshold
- field_cap = 64,        -- per-ball cap near center to avoid div-by-zero / overflow
- bbox_mult = 2.5,       -- influence reach multiplier on rx/ry for bbox culling
+ t_core = 1.20,         -- inner wax core threshold
+ t_solid_4 = 1.26,      -- conservative 4x4 4-corner solid-core threshold
+ t_solid_core = 1.32,   -- conservative 8x8 4-corner solid-core threshold
+ bbox_mult = 2.5,       -- influence reach multiplier on rx/ry for compact support
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},
@@ -71,7 +70,9 @@ cfg = {
   {x = 34, y = 104, r = 13, temp = 0.80, phase = 0.00},
   {x = 64, y = 62,  r = 11, temp = 0.25, phase = 0.27},
   {x = 94, y = 36,  r = 14, temp = 0.15, phase = 0.54},
-  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81}
+  {x = 52, y = 92,  r = 9,  temp = 0.65, phase = 0.81},
+  {x = 24, y = 44,  r = 7,  temp = 0.70, phase = 0.15},
+  {x = 102, y = 84, r = 8,  temp = 0.35, phase = 0.68}
  },
 
  -- debug
