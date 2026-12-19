@@ -245,11 +245,13 @@ run_test("cluster bbox initializes and updates on movement", function()
  assert_eq(c.bbox.y1, ceil(exp_y1), "updated bbox y1 matches union")
 end)
 
-run_test("init_physics spawns 2-3 valid satellites per cluster", function()
+run_test("init_physics spawns valid satellites per cluster", function()
  init_physics()
- for c in all(clusters) do
+ for i, c in ipairs(clusters) do
+  local expected = cfg.cluster_seeds[i].sat_count or cfg.sat_count
   assert_true(c.sats != nil, "cluster has sats list")
-  assert_true(#c.sats >= 2 and #c.sats <= 3, "each cluster has 2-3 satellites")
+  assert_true(#c.sats >= 2, "each cluster has at least 2 satellites")
+  assert_eq(#c.sats, expected, "satellite count matches seed config")
   for s in all(c.sats) do
    assert_true(s.r < c.r, "satellite smaller than parent")
    assert_true(s.r >= cfg.sat_r_min, "satellite respects sat_r_min")
@@ -432,4 +434,34 @@ run_test("repel_pair remains symmetric across different cluster heights", functi
  assert_true(a.vy < 0 and b.vy > 0, "vertical separation stays opposing")
  assert_near(a.vx, -b.vx, 0.0005, "vx symmetric across height band")
  assert_near(a.vy, -b.vy, 0.0005, "vy symmetric across height band")
+end)
+
+run_test("contact hysteresis ignores near misses, fuses on contact, and holds while separating", function()
+ local a = make_cluster(49, 60, 12, 0.5)
+ local b = make_cluster(79, 60, 12, 0.5) -- dist = 30 = 1.25 * (r1 + r2)
+ repel_pair(a, b)
+ assert_eq(a.stick[b], nil, "approaching midair pair does not stick")
+ assert_eq(b.stick[a], nil, "stick map stays symmetric")
+
+ local c = make_cluster(54, 60, 12, 0.5)
+ local d = make_cluster(74, 60, 12, 0.5) -- dist = 20 < 1.12 * 24
+ for t = 1, 10 do
+  repel_pair(c, d)
+ end
+ assert_eq(c.stick[d], 1, "touching pair ramps symmetrically to full fuse")
+ assert_eq(d.stick[c], 1, "partner stick matches")
+
+ d.x = 54 + 32.4 -- 1.35 * (r1 + r2)
+ repel_pair(c, d)
+ assert_eq(c.stick[d], 1, "separating fused pair holds stick inside hysteresis band")
+
+ d.x = 54 + 24 * cfg.stick_merge_out + 0.1 -- past stick_merge_out (avoid 16.16 rounding below threshold)
+ repel_pair(c, d)
+ assert_eq(c.stick[d], nil, "pair resets stick cleanly once detached")
+ assert_eq(d.stick[c], nil, "partner stick resets cleanly")
+
+ local p1 = make_cluster(48, 110, 12, 0.5)
+ local p2 = make_cluster(80, 110, 12, 0.5) -- dist = 32 < 1.55 * 24, bottom zone
+ repel_pair(p1, p2)
+ assert_true(p1.stick[p2] != nil and p1.stick[p2] > 0, "bottom-zone pair fuses within stick_merge_out")
 end)

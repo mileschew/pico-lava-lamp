@@ -72,7 +72,8 @@ function make_cluster(x, y, r, temp, phase, sat_count)
   r = r or cfg.default_r,
   temp = temp != nil and temp or cfg.default_temp,
   phase = phase or 0,
-  sats = {}
+  sats = {},
+  stick = {}
  }
  spawn_satellites(c, sat_count)
  update_cluster_bbox(c)
@@ -83,6 +84,13 @@ function init_physics()
  clusters = {}
  for s in all(cfg.cluster_seeds) do
   add(clusters, make_cluster(s.x, s.y, s.r, s.temp, s.phase, s.sat_count))
+ end
+ local n = #clusters
+ for i = 1, n - 1 do
+  for j = i + 1, n do
+   local a, b = clusters[i], clusters[j]
+   update_pair_stick(a, b, safe_dist(b.x - a.x, b.y - a.y), 1)
+  end
  end
 end
 
@@ -106,12 +114,29 @@ function repel_params(a, b)
  return margin, strength
 end
 
+function update_pair_stick(a, b, dist, rate)
+ if a.stick == nil or b.stick == nil then return end
+ rate = rate or cfg.stick_ramp_rate
+ local r_sum = a.r + b.r
+ local s = a.stick[b] or 0
+ local avg_y = (a.y + b.y) * 0.5
+ if dist < r_sum * cfg.stick_merge_in or (avg_y >= cfg.heat_zone_y and dist < r_sum * cfg.stick_merge_out) then
+  s = min(1, s + rate)
+ elseif s > 0 then
+  s = dist >= r_sum * cfg.stick_merge_out and 0 or min(1, s + rate)
+ end
+ local v = s > 0 and s or nil
+ a.stick[b] = v
+ b.stick[a] = v
+end
+
 function repel_pair(a, b)
  local dx = b.x - a.x
  local dy = b.y - a.y
  local margin, strength = repel_params(a, b)
  local min_dist = (a.r + b.r) * margin
  local dist = safe_dist(dx, dy)
+ update_pair_stick(a, b, dist)
  if dist >= min_dist then return end
 
  local nx, ny, force

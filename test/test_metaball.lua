@@ -1,5 +1,15 @@
 -- test_metaball: unit tests for scaled metaball math, pool, and coarse renderer
 
+local function _count_mismatches(x0, y0, x1, y1, balls)
+ local m = 0
+ for py = y0, y1 do
+  for px = x0, x1 do
+   if pget(px, py) != field_color(eval_field(px, py, balls)) then m += 1 end
+  end
+ end
+ return m
+end
+
 run_test("make_field_ball handles circles, ellipses, and non-positive radii", function()
  local c = make_field_ball(64, 64, 12)
  assert_eq(c.rx, 12)
@@ -139,16 +149,7 @@ run_test("8x8 to 1x1 renderer matches exact eval_field at every pixel in 32x32 r
  cls(cfg.bg_col)
  draw_metaballs(balls)
 
- local mismatches = 0
- for py = 40, 71 do
-  for px = 48, 79 do
-   local expected = field_color(eval_field(px, py, balls))
-   if pget(px, py) != expected then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "all 1024 pixels in 32x32 region match exact 1px field")
+ assert_eq(_count_mismatches(48, 40, 79, 71, balls), 0, "all 1024 pixels in 32x32 region match exact 1px field")
 end)
 
 run_test("8x8 solid core fast-fill and empty block skip behave accurately", function()
@@ -262,16 +263,7 @@ run_test("banded renderer with mb_pool_cache matches exact eval_field", function
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
 
  local all_balls = build_metaballs(clusters, cfg.base_pool)
- local mismatches = 0
- for py = 96, 127 do
-  for px = 32, 95 do
-   local expected = field_color(eval_field(px, py, all_balls))
-   if pget(px, py) != expected then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "pool cache matches exact eval_field pixel-for-pixel")
+ assert_eq(_count_mismatches(32, 96, 95, 127, all_balls), 0, "pool cache matches exact eval_field pixel-for-pixel")
 end)
 
 run_test("merging clusters render continuous bridge and smooth 1px curves", function()
@@ -283,15 +275,7 @@ run_test("merging clusters render continuous bridge and smooth 1px curves", func
   assert_true(pget(px, 56) != cfg.bg_col, "bridge continuous at x=" .. px)
  end
 
- local mismatches = 0
- for py = 44, 67 do
-  for px = 40, 87 do
-   if pget(px, py) != field_color(eval_field(px, py, balls)) then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "48x24 merge region matches exact 1px field")
+ assert_eq(_count_mismatches(40, 44, 87, 67, balls), 0, "48x24 merge region matches exact 1px field")
 
  local prev_x = nil
  local distinct_x = {}
@@ -356,15 +340,7 @@ run_test("no discontinuity across y=95..96 border between middle and lower secti
  assert_eq(p96, 0, "pool cache smoothly zero at y=96")
 
  local all_balls = build_metaballs(clusters, cfg.base_pool)
- local mismatches = 0
- for py = 68, 127 do
-  for px = 40, 88 do
-   if pget(px, py) != field_color(eval_field(px, py, all_balls)) then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "all pixels across y=68..127 match exact 1px field")
+ assert_eq(_count_mismatches(40, 68, 88, 127, all_balls), 0, "all pixels across y=68..127 match exact 1px field")
 
  local transitions = 0
  local prev_wax = pget(64, 82) != cfg.bg_col
@@ -378,22 +354,29 @@ run_test("no discontinuity across y=95..96 border between middle and lower secti
  assert_true(transitions <= 1, "no detached green island below y=96 on centerline")
 end)
 
-run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_field", function()
+local function _render_rows(y0, y1, g)
+ cls(cfg.bg_col)
+ for r = y0, y1, cfg.block_size do
+  render_metaball_row(r, min(r + cfg.block_size - 1, y1), g, nil)
+ end
+end
+
+local function _count_grp_mismatches(x0, y0, x1, y1, g, pc)
+ local m = 0
+ for py = y0, y1 do
+  for px = x0, x1 do
+   if pget(px, py) != field_color(eval_groups_field(px, py, g, pc)) then m += 1 end
+  end
+ end
+ return m
+end
+
+run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_groups_field", function()
  init_physics()
  init_metaball()
  cls(cfg.bg_col)
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
-
- local all_balls = build_metaballs(clusters, cfg.base_pool)
- local mismatches = 0
- for py = 0, 127 do
-  for px = 0, 127 do
-   if pget(px, py) != field_color(eval_field(px, py, all_balls)) then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "all 16384 pixels match exact eval_field")
+ assert_eq(_count_grp_mismatches(0, 0, 127, 127, mb_groups, mb_pool_cache), 0, "all 16384 pixels match exact eval_groups_field")
 end)
 
 run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", function()
@@ -460,10 +443,7 @@ run_test("passing clusters with satellites bridge smoothly with zero pixel misma
  local a = make_cluster(48, 60, 11, 0.9, 0.0, 3)
  local b = make_cluster(74, 60, 11, 0.1, 0.5, 3)
  local groups = build_cluster_groups({a, b})
- cls(cfg.bg_col)
- for y0 = 0, 127, cfg.block_size do
-  render_metaball_row(y0, min(y0 + cfg.block_size - 1, 127), groups, nil)
- end
+ _render_rows(0, 127, groups)
 
  local bridged = false
  for px = 56, 66 do
@@ -473,17 +453,7 @@ run_test("passing clusters with satellites bridge smoothly with zero pixel misma
   end
  end
  assert_true(bridged, "passing organic clusters bridge across gap")
-
- local balls = build_metaballs({a, b}, {})
- local mismatches = 0
- for py = 32, 87 do
-  for px = 24, 99 do
-   if pget(px, py) != field_color(eval_field(px, py, balls)) then
-    mismatches += 1
-   end
-  end
- end
- assert_eq(mismatches, 0, "cluster-culled render matches exact eval_field across bridge")
+ assert_eq(_count_grp_mismatches(24, 32, 99, 87, groups), 0, "cluster-culled render matches exact eval_groups_field across bridge")
 end)
 
 run_test("tighter cubic falloff shrinks air-gap bridging while preserving close merges", function()
@@ -505,14 +475,66 @@ run_test("small satellite renders with zero mismatches at 8x8 edge-poking offset
   local balls = {make_field_ball(pos[1], pos[2], cfg.sat_r_min)}
   cls(cfg.bg_col)
   draw_metaballs(balls)
-  local mismatches = 0
-  for py = 20, 47 do
-   for px = 24, 47 do
-    if pget(px, py) != field_color(eval_field(px, py, balls)) then
-     mismatches += 1
-    end
-   end
-  end
-  assert_eq(mismatches, 0, "zero mismatches for sat_r_min at (" .. pos[1] .. "," .. pos[2] .. ")")
+  assert_eq(_count_mismatches(24, 20, 47, 47, balls), 0, "zero mismatches for sat_r_min at (" .. pos[1] .. "," .. pos[2] .. ")")
  end
+end)
+
+run_test("contact hysteresis keeps near misses crisp, fuses stuck pairs, and ramps smoothly", function()
+ local a = make_cluster(50, 50, 12, 0.5, 0, 0)
+ local b = make_cluster(78, 50, 12, 0.5, 0, 0)
+
+ local g_max = build_cluster_groups({a, b})
+ local f_max = eval_groups_field(64, 50, g_max, nil)
+ assert_true(f_max < cfg.t_rim, "unstuck midair pair stays below rim at midpoint")
+ _render_rows(32, 71, g_max)
+ assert_eq(pget(64, 50), cfg.bg_col, "unstuck pair leaves background gap")
+
+ a.stick[b], b.stick[a] = 1, 1
+ local g_sum = build_cluster_groups({a, b})
+ local f_sum = eval_groups_field(64, 50, g_sum, nil)
+ assert_true(f_sum >= cfg.t_rim, "fused pair bridges above rim at midpoint")
+ _render_rows(32, 71, g_sum)
+ assert_true(pget(64, 50) != cfg.bg_col, "fused pair renders connected bridge via flat sum")
+
+ a.stick[b], b.stick[a] = 0.5, 0.5
+ local g_half = build_cluster_groups({a, b})
+ local f_half = eval_groups_field(64, 50, g_half, nil)
+ assert_true(f_half > f_max and f_half < f_sum, "partial stick interpolates strictly between max and sum")
+ _render_rows(32, 71, g_half)
+ assert_eq(_count_grp_mismatches(32, 32, 95, 71, g_half), 0, "partial stick renders with zero mismatches")
+end)
+
+run_test("three overlapping clusters with mixed stick match eval_groups_field", function()
+ local a = make_cluster(48, 56, 12, 0.5, 0, 0)
+ local b = make_cluster(74, 56, 12, 0.5, 0, 0)
+ local c = make_cluster(61, 42, 11, 0.5, 0, 0)
+ a.stick[b], b.stick[a] = 1, 1
+ local groups = build_cluster_groups({a, b, c})
+ _render_rows(16, 87, groups)
+ assert_eq(_count_grp_mismatches(24, 16, 99, 87, groups), 0, "mixed 3-cluster stick renders with zero mismatches")
+end)
+
+run_test("intra-cluster parent and satellite still sum in midair", function()
+ local c = make_cluster(64, 50, 10, 0.5, 0, 1)
+ c.sats[1].x = 80
+ c.sats[1].y = 50
+ c.sats[1].r = 6
+ update_cluster_bbox(c)
+ local groups = build_cluster_groups({c})
+ local pb = make_field_ball(64, 50, 10)
+ local sb = make_field_ball(80, 50, 6)
+ local fp = ball_field(73, 50, pb)
+ local fs = ball_field(73, 50, sb)
+ local f_grp = eval_groups_field(73, 50, groups, nil)
+ assert_near(f_grp, fp + fs, 0.002, "intra-cluster balls sum in midair")
+ assert_true(f_grp > max(fp, fs), "intra-cluster sum exceeds max of parent and satellite")
+end)
+
+run_test("midair crease renders with zero mismatches and no false solid-core fill", function()
+ local a = make_cluster(50, 52, 12, 0.5, 0, 0)
+ local b = make_cluster(76, 52, 12, 0.5, 0, 0)
+ local groups = build_cluster_groups({a, b})
+ _render_rows(32, 71, groups)
+ assert_eq(pget(63, 52), cfg.bg_col, "midair crease stays background with no false solid fill")
+ assert_eq(_count_grp_mismatches(32, 32, 95, 71, groups), 0, "midair crease matches exact eval_groups_field pixel-for-pixel")
 end)

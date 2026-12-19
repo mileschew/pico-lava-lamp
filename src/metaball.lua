@@ -5,6 +5,11 @@ mb_groups = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
 
+local _bx, _by, _kx, _ky, _sy2, _gs, _ge = {}, {}, {}, {}, {}, {}, {}
+local _grp, _gsum = {}, {}
+local _n, _ng, _use_grp, _blk_mode, _blk_s, _fw, _pc
+local _tskip, _tskip4, _trim, _tcore, _tsol4, _tsol, _rimc, _corec
+
 -- Returns normalization weight so f(q) = w * (1 - q)^3 equals 1.0 at radius r.
 function field_weight()
  local m = cfg.bbox_mult
@@ -40,11 +45,7 @@ function make_field_ball(x, y, rx, ry)
  }
 end
 
--- Evaluates a single ball's compact-support field contribution at (px, py).
-function ball_field(px, py, b)
- if b.w == nil then
-  b = make_field_ball(b.x, b.y, b.rx or b.r, b.ry or b.r)
- end
+local function _ball_raw(px, py, b)
  if b.w <= 0 or px < b.x0 or px > b.x1 or py < b.y0 or py > b.y1 then
   return 0
  end
@@ -53,25 +54,64 @@ function ball_field(px, py, b)
  local q = sx * sx + sy * sy
  if q >= 1 then return 0 end
  local t = 1 - q
- return t * t * t * b.w
+ return t * t * t
+end
+
+-- Evaluates a single ball's compact-support field contribution at (px, py).
+function ball_field(px, py, b)
+ if b.w == nil then
+  b = make_field_ball(b.x, b.y, b.rx or b.r, b.ry or b.r)
+ end
+ return _ball_raw(px, py, b) * b.w
 end
 
 -- Sums field contributions from all precomputed balls at (px, py).
 function eval_field(px, py, balls)
  local sum = 0
  for i = 1, #balls do
-  local b = balls[i]
-  if b.w > 0 and px >= b.x0 and px <= b.x1 and py >= b.y0 and py <= b.y1 then
-   local sx = (px - b.x) * b.kx
-   local sy = (py - b.y) * b.ky
-   local q = sx * sx + sy * sy
-   if q < 1 then
-    local t = 1 - q
-    sum += t * t * t * b.w
+  sum += ball_field(px, py, balls[i])
+ end
+ return sum
+end
+
+local function _mix_groups(grp, gv, k)
+ local best = 0
+ for i = 1, k do
+  local e = gv[i]
+  local st = grp[i].stick
+  if st != nil then
+   for j = 1, k do
+    if j != i then
+     local s = st[grp[j].cluster]
+     if s != nil then e += s * gv[j] end
+    end
+   end
+  end
+  if e > best then best = e end
+ end
+ return best
+end
+
+-- Evaluates cluster groups with intra-cluster sum and pairwise contact-hysteresis blending.
+function eval_groups_field(px, py, groups, pool_cache)
+ local pval = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
+ local ag, av, k = {}, {}, 0
+ for g = 1, #groups do
+  local grp = groups[g]
+  if grp.x0 <= grp.x1 and px >= grp.x0 and px <= grp.x1 and py >= grp.y0 and py <= grp.y1 then
+   local gsum = 0
+   local gballs = grp.balls
+   for i = 1, #gballs do
+    gsum += _ball_raw(px, py, gballs[i])
+   end
+   if gsum > 0 then
+    k += 1
+    ag[k] = grp
+    av[k] = gsum
    end
   end
  end
- return sum
+ return pval + _mix_groups(ag, av, k) * field_weight()
 end
 
 -- Maps a scalar field value to background, outer rim, or inner core color.
@@ -120,15 +160,20 @@ function build_cluster_groups(cluster_list)
      if x0 > x1 then
       x0, y0, x1, y1 = sb.x0, sb.y0, sb.x1, sb.y1
      else
-      if sb.x0 < x0 then x0 = sb.x0 end
-      if sb.y0 < y0 then y0 = sb.y0 end
-      if sb.x1 > x1 then x1 = sb.x1 end
-      if sb.y1 > y1 then y1 = sb.y1 end
+      x0, y0 = min(x0, sb.x0), min(y0, sb.y0)
+      x1, y1 = max(x1, sb.x1), max(y1, sb.y1)
      end
     end
    end
   end
-  add(groups, {x0 = x0, y0 = y0, x1 = x1, y1 = y1, balls = gballs})
+  local snap = nil
+  if c.stick != nil then
+   for k, v in pairs(c.stick) do
+    snap = snap or {}
+    snap[k] = v
+   end
+  end
+  add(groups, {x0 = x0, y0 = y0, x1 = x1, y1 = y1, balls = gballs, cluster = c, stick = snap})
  end
  return groups
 end
@@ -163,37 +208,91 @@ function collect_balls_in_rect(balls, x0, y0, x1, y1)
  return out
 end
 
--- Evaluates the summed field (plus optional cached pool) at a single corner.
-local function _eval_corner(px, py, n, bx, by, kx, ky, fw, pool_cache)
- local pval = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
- local csum = 0
- for i = 1, n do
-  local sx = (px - bx[i]) * kx[i]
-  local sy = (py - by[i]) * ky[i]
-  local q = sx * sx + sy * sy
-  if q < 1 then
-   local t = 1 - q
-   csum += t * t * t
+-- Guards solid-core fast-fills so rectfill never bridges a max() crease between different clusters.
+local function _is_same_solid(w00, w10, w01, w11, m00, m10, m01, m11, thresh)
+ return w00 == w10 and w00 == w01 and w00 == w11 and
+  m00 >= thresh and m10 >= thresh and m01 >= thresh and m11 >= thresh
+end
+
+-- Evaluates the field (flat sum or height-blended inter-cluster max/sum) at a single corner.
+local function _eval_corner(px, py)
+ local pval = (_pc != nil and _pc[py] != nil) and _pc[py][px] or 0
+ local bx, by, kx, ky = _bx, _by, _kx, _ky
+ if not _use_grp then
+  local csum = 0
+  for i = 1, _n do
+   local sx = (px - bx[i]) * kx[i]
+   local sy = (py - by[i]) * ky[i]
+   local q = sx * sx + sy * sy
+   if q < 1 then
+    local t = 1 - q
+    csum += t * t * t
+   end
+  end
+  local v = pval + csum * _fw
+  return v, 1, v
+ end
+
+ local gs, ge, ng, gv = _gs, _ge, _ng, _gsum
+ local best, total, win_g = 0, 0, 0
+ for g = 1, ng do
+  local gsum = 0
+  for i = gs[g], ge[g] do
+   local sx = (px - bx[i]) * kx[i]
+   local sy = (py - by[i]) * ky[i]
+   local q = sx * sx + sy * sy
+   if q < 1 then
+    local t = 1 - q
+    gsum += t * t * t
+   end
+  end
+  gv[g] = gsum
+  total += gsum
+  if gsum > best then
+   best = gsum
+   win_g = g
   end
  end
- return pval + csum * fw
+ local comb = _blk_mode == 0 and best or (_blk_mode == 1 and (best + (total - best) * _blk_s) or _mix_groups(_grp, gv, ng))
+ return pval + comb * _fw, win_g, pval + best * _fw
 end
 
 -- Renders a 4x4 (or clipped) sub-block at 1x1 pixel precision.
-local function _render_subblock_1x1(
- qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sy2,
- t_rim, t_core, rim_col, core_col, fw, pool_cache
-)
- if n == 0 then
-  if pool_cache == nil then return end
+local function _render_subblock_1x1(qx0, qy0, qx1, qy1)
+ local bx, by, kx, ky, sy2 = _bx, _by, _kx, _ky, _sy2
+ local n, fw, pc = _n, _fw, _pc
+ local t_rim, t_core, rim_col, core_col = _trim, _tcore, _rimc, _corec
+
+ if _use_grp then
+  local gs, ge, ng = _gs, _ge, _ng
+  local mode, bs, gv = _blk_mode, _blk_s, _gsum
   for py = qy0, qy1 do
-   local prow = pool_cache[py]
-   if prow != nil then
-    for px = qx0, qx1 do
-     local sum = prow[px]
-     if sum >= t_rim then
-      pset(px, py, sum >= t_core and core_col or rim_col)
+   for i = 1, n do
+    local sy = (py - by[i]) * ky[i]
+    sy2[i] = sy * sy
+   end
+   local prow = pc != nil and pc[py] or nil
+   for px = qx0, qx1 do
+    local pval = prow != nil and prow[px] or 0
+    local best, total = 0, 0
+    for g = 1, ng do
+     local gsum = 0
+     for i = gs[g], ge[g] do
+      local sx = (px - bx[i]) * kx[i]
+      local q = sx * sx + sy2[i]
+      if q < 1 then
+       local t = 1 - q
+       gsum += t * t * t
+      end
      end
+     gv[g] = gsum
+     total += gsum
+     if gsum > best then best = gsum end
+    end
+    local comb = mode == 0 and best or (mode == 1 and (best + (total - best) * bs) or _mix_groups(_grp, gv, ng))
+    local sum = pval + comb * fw
+    if sum >= t_rim then
+     pset(px, py, sum >= t_core and core_col or rim_col)
     end
    end
   end
@@ -206,7 +305,7 @@ local function _render_subblock_1x1(
   for py = qy0, qy1 do
    local sy = (py - b1y) * k1y
    local sy2_1 = sy * sy
-   local prow = pool_cache != nil and pool_cache[py] or nil
+   local prow = pc != nil and pc[py] or nil
    for px = qx0, qx1 do
     local pval = prow != nil and prow[px] or 0
     local sum = pval
@@ -231,7 +330,7 @@ local function _render_subblock_1x1(
    local sy = (py - by[i]) * ky[i]
    sy2[i] = sy * sy
   end
-  local prow = pool_cache != nil and pool_cache[py] or nil
+  local prow = pc != nil and pc[py] or nil
   for px = qx0, qx1 do
    local pval = prow != nil and prow[px] or 0
    local csum = 0
@@ -252,22 +351,15 @@ local function _render_subblock_1x1(
 end
 
 -- Skips uniform empty quadrants, fast-fills solid core quadrants, or refines 1x1.
-local function _render_quadrant(
- qx0, qy0, qx1, qy1, q00, q10, q01, q11,
- n, bx, by, kx, ky, sy2,
- t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
-)
- if q00 < t_skip_4 and q10 < t_skip_4 and q01 < t_skip_4 and q11 < t_skip_4 then
+local function _render_quadrant(qx0, qy0, qx1, qy1, q00, q10, q01, q11, solid)
+ if q00 < _tskip4 and q10 < _tskip4 and q01 < _tskip4 and q11 < _tskip4 then
   return
  end
- if q00 >= t_solid_4 and q10 >= t_solid_4 and q01 >= t_solid_4 and q11 >= t_solid_4 then
-  rectfill(qx0, qy0, qx1, qy1, core_col)
+ if solid then
+  rectfill(qx0, qy0, qx1, qy1, _corec)
   return
  end
- _render_subblock_1x1(
-  qx0, qy0, qx1, qy1, n, bx, by, kx, ky, sy2,
-  t_rim, t_core, rim_col, core_col, fw, pool_cache
- )
+ _render_subblock_1x1(qx0, qy0, qx1, qy1)
 end
 
 -- Precomputes static compact-support base-pool field values from pool_y0 to bottom.
@@ -331,20 +423,16 @@ function build_pool_cache(pool_list)
 end
 
 -- Evaluates and renders a single 8x8 block using coarse-to-fine 8x8 -> 4x4 -> 1x1 subdivision.
-local function _render_block_8x8(
- x0, y0, x1, y1, n, bx, by, kx, ky, sy2,
- t_skip, t_skip_4, t_rim, t_core, t_solid_4, t_solid,
- rim_col, core_col, fw, pool_cache
-)
- local c00 = _eval_corner(x0, y0, n, bx, by, kx, ky, fw, pool_cache)
- local c10 = _eval_corner(x1, y0, n, bx, by, kx, ky, fw, pool_cache)
- local c01 = _eval_corner(x0, y1, n, bx, by, kx, ky, fw, pool_cache)
- local c11 = _eval_corner(x1, y1, n, bx, by, kx, ky, fw, pool_cache)
+local function _render_block_8x8(x0, y0, x1, y1)
+ local c00, w00, m00 = _eval_corner(x0, y0)
+ local c10, w10, m10 = _eval_corner(x1, y0)
+ local c01, w01, m01 = _eval_corner(x0, y1)
+ local c11, w11, m11 = _eval_corner(x1, y1)
 
- if c00 < t_skip and c10 < t_skip and c01 < t_skip and c11 < t_skip then
+ if c00 < _tskip and c10 < _tskip and c01 < _tskip and c11 < _tskip then
   return
- elseif c00 >= t_solid and c10 >= t_solid and c01 >= t_solid and c11 >= t_solid then
-  rectfill(x0, y0, x1, y1, core_col)
+ elseif _is_same_solid(w00, w10, w01, w11, m00, m10, m01, m11, _tsol) then
+  rectfill(x0, y0, x1, y1, _corec)
   return
  end
 
@@ -352,32 +440,32 @@ local function _render_block_8x8(
  local ym = min(y0 + 4, y1)
  local x_mid = min(x0 + 3, x1)
  local y_mid = min(y0 + 3, y1)
- local cm0 = _eval_corner(xm, y0, n, bx, by, kx, ky, fw, pool_cache)
- local c0m = _eval_corner(x0, ym, n, bx, by, kx, ky, fw, pool_cache)
- local cmm = _eval_corner(xm, ym, n, bx, by, kx, ky, fw, pool_cache)
- local c1m = _eval_corner(x1, ym, n, bx, by, kx, ky, fw, pool_cache)
- local cm1 = _eval_corner(xm, y1, n, bx, by, kx, ky, fw, pool_cache)
+ local cm0, wm0, mm0 = _eval_corner(xm, y0)
+ local c0m, w0m, m0m = _eval_corner(x0, ym)
+ local cmm, wmm, mmm = _eval_corner(xm, ym)
+ local c1m, w1m, m1m = _eval_corner(x1, ym)
+ local cm1, wm1, mm1 = _eval_corner(xm, y1)
 
  _render_quadrant(
   x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
-  n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+  _is_same_solid(w00, wm0, w0m, wmm, m00, mm0, m0m, mmm, _tsol4)
  )
  if xm <= x1 and x_mid < x1 then
   _render_quadrant(
    xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
-   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+   _is_same_solid(wm0, w10, wmm, w1m, mm0, m10, mmm, m1m, _tsol4)
   )
  end
  if ym <= y1 and y_mid < y1 then
   _render_quadrant(
    x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
-   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+   _is_same_solid(w0m, wmm, w01, wm1, m0m, mmm, m01, mm1, _tsol4)
   )
  end
  if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
   _render_quadrant(
    xm, ym, x1, y1, cmm, c1m, cm1, c11,
-   n, bx, by, kx, ky, sy2, t_skip_4, t_solid_4, t_rim, t_core, rim_col, core_col, fw, pool_cache
+   _is_same_solid(wmm, w1m, wm1, w11, mmm, m1m, mm1, m11, _tsol4)
   )
  end
 end
@@ -408,27 +496,30 @@ function render_metaball_row(y0, y1, items, pool_cache)
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
- local t_skip = cfg.t_skip
- local t_skip_4 = cfg.t_skip_4
- local t_rim = cfg.t_rim
- local t_core = cfg.t_core
- local t_solid_4 = cfg.t_solid_4
- local t_solid = cfg.t_solid_core
- local rim_col = cfg.wax_rim_col
- local core_col = cfg.wax_core_col
- local fw = field_weight()
  local rn = #row_items
- local bx, by, kx, ky, sy2 = {}, {}, {}, {}, {}
+ local bx, by, kx, ky, gs, ge = _bx, _by, _kx, _ky, _gs, _ge
+ _tskip = cfg.t_skip
+ _tskip4 = cfg.t_skip_4
+ _trim = cfg.t_rim
+ _tcore = cfg.t_core
+ _tsol4 = cfg.t_solid_4
+ _tsol = cfg.t_solid_core
+ _rimc = cfg.wax_rim_col
+ _corec = cfg.wax_core_col
+ _fw = field_weight()
+ _pc = pool_cache
 
  for x0 = 0, w, bs do
   local x1 = min(x0 + bs - 1, w)
   local n = 0
+  local ng = 0
 
   if is_groups then
    for i = 1, rn do
     local g = row_items[i]
     if g.x0 <= x1 and g.x1 >= x0 then
      local gballs = g.balls
+     local s_idx = n + 1
      for j = 1, #gballs do
       local b = gballs[j]
       if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
@@ -438,6 +529,12 @@ function render_metaball_row(y0, y1, items, pool_cache)
        kx[n] = b.kx
        ky[n] = b.ky
       end
+     end
+     if n >= s_idx then
+      ng += 1
+      gs[ng] = s_idx
+      ge[ng] = n
+      _grp[ng] = g
      end
     end
    end
@@ -455,11 +552,26 @@ function render_metaball_row(y0, y1, items, pool_cache)
   end
 
   if n > 0 or has_vis_pool then
-   _render_block_8x8(
-    x0, y0, x1, y1, n, bx, by, kx, ky, sy2,
-    t_skip, t_skip_4, t_rim, t_core, t_solid_4, t_solid,
-    rim_col, core_col, fw, pool_cache
-   )
+   _n = n
+   _ng = ng
+   if not is_groups or ng <= 1 then
+    _use_grp = false
+   else
+    local all_one, all_zero, last_s = true, true, 0
+    for a = 1, ng - 1 do
+     local st = _grp[a].stick
+     for b = a + 1, ng do
+      local s = (st and st[_grp[b].cluster]) or 0
+      last_s = s
+      if s < 1 then all_one = false end
+      if s > 0 then all_zero = false end
+     end
+    end
+    _use_grp = not all_one
+    _blk_mode = all_zero and 0 or (ng == 2 and 1 or 2)
+    _blk_s = last_s
+   end
+   _render_block_8x8(x0, y0, x1, y1)
   end
  end
 end
