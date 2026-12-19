@@ -7,6 +7,8 @@ mb_pool_y0 = 128
 
 local _bx, _by, _kx, _ky, _sy2, _gs, _ge = {}, {}, {}, {}, {}, {}, {}
 local _grp, _gsum = {}, {}
+local _pa, _pb, _ps, _ge2 = {}, {}, {}, {}
+local _pm = 0
 local _n, _ng, _use_grp, _blk_mode, _blk_s, _fw, _pc
 local _tskip, _tskip4, _trim, _tcore, _tsol4, _tsol, _rimc, _corec
 
@@ -88,6 +90,22 @@ local function _mix_groups(grp, gv, k)
    end
   end
   if e > best then best = e end
+ end
+ return best
+end
+
+-- Flat precomputed-pair mixer for rare 3+ cluster mixed-stick blocks.
+local function _mix_blk(gv, ng)
+ local ge2, pa, pb, ps = _ge2, _pa, _pb, _ps
+ for i = 1, ng do ge2[i] = gv[i] end
+ for p = 1, _pm do
+  local a, b, s = pa[p], pb[p], ps[p]
+  ge2[a] += s * gv[b]
+  ge2[b] += s * gv[a]
+ end
+ local best = 0
+ for i = 1, ng do
+  if ge2[i] > best then best = ge2[i] end
  end
  return best
 end
@@ -175,6 +193,46 @@ function build_cluster_groups(cluster_list)
   end
   add(groups, {x0 = x0, y0 = y0, x1 = x1, y1 = y1, balls = gballs, cluster = c, stick = snap})
  end
+ -- Merge fused (stick == 1) clusters that share identical stick weights to all other groups.
+ local i = 1
+ while i < #groups do
+  local a = groups[i]
+  local ast = a.stick
+  local j = i + 1
+  while j <= #groups do
+   local b = groups[j]
+   if ast != nil and ast[b.cluster] == 1 then
+    local bst = b.stick
+    local same = true
+    for k = 1, #groups do
+     if k != i and k != j then
+      local ck = groups[k].cluster
+      if (ast[ck] or 0) != ((bst and bst[ck]) or 0) then
+       same = false
+       break
+      end
+     end
+    end
+    if same then
+     for ball in all(b.balls) do add(a.balls, ball) end
+     if b.x0 <= b.x1 then
+      if a.x0 > a.x1 then
+       a.x0, a.y0, a.x1, a.y1 = b.x0, b.y0, b.x1, b.y1
+      else
+       a.x0, a.y0 = min(a.x0, b.x0), min(a.y0, b.y0)
+       a.x1, a.y1 = max(a.x1, b.x1), max(a.y1, b.y1)
+      end
+     end
+     deli(groups, j)
+    else
+     j += 1
+    end
+   else
+    j += 1
+   end
+  end
+  i += 1
+ end
  return groups
 end
 
@@ -214,7 +272,7 @@ local function _is_same_solid(w00, w10, w01, w11, m00, m10, m01, m11, thresh)
   m00 >= thresh and m10 >= thresh and m01 >= thresh and m11 >= thresh
 end
 
--- Evaluates the field (flat sum or height-blended inter-cluster max/sum) at a single corner.
+-- Evaluates the field (flat sum or contact-hysteresis inter-cluster max/sum) at a single corner.
 local function _eval_corner(px, py)
  local pval = (_pc != nil and _pc[py] != nil) and _pc[py][px] or 0
  local bx, by, kx, ky = _bx, _by, _kx, _ky
@@ -253,7 +311,7 @@ local function _eval_corner(px, py)
    win_g = g
   end
  end
- local comb = _blk_mode == 0 and best or (_blk_mode == 1 and (best + (total - best) * _blk_s) or _mix_groups(_grp, gv, ng))
+ local comb = _blk_mode == 0 and best or (_blk_mode == 1 and (best + (total - best) * _blk_s) or _mix_blk(gv, ng))
  return pval + comb * _fw, win_g, pval + best * _fw
 end
 
@@ -272,27 +330,50 @@ local function _render_subblock_1x1(qx0, qy0, qx1, qy1)
     sy2[i] = sy * sy
    end
    local prow = pc != nil and pc[py] or nil
-   for px = qx0, qx1 do
-    local pval = prow != nil and prow[px] or 0
-    local best, total = 0, 0
-    for g = 1, ng do
-     local gsum = 0
-     for i = gs[g], ge[g] do
-      local sx = (px - bx[i]) * kx[i]
-      local q = sx * sx + sy2[i]
-      if q < 1 then
-       local t = 1 - q
-       gsum += t * t * t
+   if mode == 0 then
+    for px = qx0, qx1 do
+     local pval = prow != nil and prow[px] or 0
+     local best = 0
+     for g = 1, ng do
+      local gsum = 0
+      for i = gs[g], ge[g] do
+       local sx = (px - bx[i]) * kx[i]
+       local q = sx * sx + sy2[i]
+       if q < 1 then
+        local t = 1 - q
+        gsum += t * t * t
+       end
       end
+      if gsum > best then best = gsum end
      end
-     gv[g] = gsum
-     total += gsum
-     if gsum > best then best = gsum end
+     local sum = pval + best * fw
+     if sum >= t_rim then
+      pset(px, py, sum >= t_core and core_col or rim_col)
+     end
     end
-    local comb = mode == 0 and best or (mode == 1 and (best + (total - best) * bs) or _mix_groups(_grp, gv, ng))
-    local sum = pval + comb * fw
-    if sum >= t_rim then
-     pset(px, py, sum >= t_core and core_col or rim_col)
+   else
+    for px = qx0, qx1 do
+     local pval = prow != nil and prow[px] or 0
+     local best, total = 0, 0
+     for g = 1, ng do
+      local gsum = 0
+      for i = gs[g], ge[g] do
+       local sx = (px - bx[i]) * kx[i]
+       local q = sx * sx + sy2[i]
+       if q < 1 then
+        local t = 1 - q
+        gsum += t * t * t
+       end
+      end
+      gv[g] = gsum
+      total += gsum
+      if gsum > best then best = gsum end
+     end
+     local comb = mode == 1 and (best + (total - best) * bs) or _mix_blk(gv, ng)
+     local sum = pval + comb * fw
+     if sum >= t_rim then
+      pset(px, py, sum >= t_core and core_col or rim_col)
+     end
     end
    end
   end
@@ -557,16 +638,23 @@ function render_metaball_row(y0, y1, items, pool_cache)
    if not is_groups or ng <= 1 then
     _use_grp = false
    else
-    local all_one, all_zero, last_s = true, true, 0
+    local all_one, all_zero, last_s, pm = true, true, 0, 0
     for a = 1, ng - 1 do
      local st = _grp[a].stick
      for b = a + 1, ng do
       local s = (st and st[_grp[b].cluster]) or 0
       last_s = s
       if s < 1 then all_one = false end
-      if s > 0 then all_zero = false end
+      if s > 0 then
+       all_zero = false
+       pm += 1
+       _pa[pm] = a
+       _pb[pm] = b
+       _ps[pm] = s
+      end
      end
     end
+    _pm = pm
     _use_grp = not all_one
     _blk_mode = all_zero and 0 or (ng == 2 and 1 or 2)
     _blk_s = last_s
