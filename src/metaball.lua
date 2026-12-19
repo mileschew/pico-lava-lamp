@@ -30,8 +30,11 @@ function make_field_ball(x, y, rx, ry)
   }
  end
  local m = cfg.bbox_mult
+ local cm = min(cfg.cull_mult or m, m)
  local half_x = rx * m
  local half_y = ry * m
+ local cull_x = rx * cm
+ local cull_y = ry * cm
  return {
   x = x,
   y = y,
@@ -40,10 +43,10 @@ function make_field_ball(x, y, rx, ry)
   kx = 1 / half_x,
   ky = 1 / half_y,
   w = field_weight(),
-  x0 = flr(x - half_x),
-  y0 = flr(y - half_y),
-  x1 = ceil(x + half_x),
-  y1 = ceil(y + half_y)
+  x0 = flr(x - cull_x),
+  y0 = flr(y - cull_y),
+  x1 = ceil(x + cull_x),
+  y1 = ceil(y + cull_y)
  }
 end
 

@@ -16,11 +16,13 @@ cfg = {
 
  -- thermal zones (0 = top, 127 = bottom)
  cool_zone_y = 32,
- heat_zone_y = 96,
+ mid_cool_zone_y = 80,
+ heat_zone_y = 106,
 
  -- thermal rates (temp in [0, 1] per 30fps tick)
  heat_rate = 0.0063,
- cool_rate = 0.0044,
+ cool_rate = 0.0054,
+ mid_cool_rate = 0.0010,
  rate_step = 0.0005,
  rate_min = 0.0005,
  rate_max = 0.02,
@@ -55,11 +57,12 @@ cfg = {
  screen_bytes = 0x2000,
  t_skip = 0.48,         -- conservative 8x8 4-corner skip threshold
  t_skip_4 = 0.75,       -- conservative 4x4 4-corner skip threshold
- t_rim = 1.0,           -- outer wax boundary threshold
- t_core = 1.55,         -- inner wax core threshold
+ t_rim = 0.9,           -- outer wax boundary threshold
+ t_core = 2.0,         -- inner wax core threshold
  t_solid_4 = 1.66,      -- conservative 4x4 4-corner solid-core threshold
  t_solid_core = 1.78,   -- conservative 8x8 4-corner solid-core threshold
  bbox_mult = 2.0,       -- influence reach multiplier on rx/ry for compact support
+ cull_mult = 1.7,       -- tighter culling window multiplier on rx/ry (<= bbox_mult)
  stick_merge_in = 1.12,  -- (r1 + r2) multiplier where touching clusters begin fusing
  stick_merge_out = 1.55, -- (r1 + r2) multiplier where separated clusters reset to max
  stick_ramp_rate = 0.12, -- per-tick ramp from 0 -> 1 while fusing (~8 ticks)
@@ -74,12 +77,12 @@ cfg = {
  default_r = 12,
  default_temp = 0.25,   -- starts slightly cool so it sinks and starts cycling
  cluster_seeds = {
-  {x = 34, y = 104, r = 11,  temp = 0.80, phase = 0.00, sat_count = 5},
-  {x = 64, y = 62,  r = 10,  temp = 0.25, phase = 0.27, sat_count = 4},
-  {x = 94, y = 36,  r = 12,  temp = 0.15, phase = 0.54, sat_count = 4},
-  {x = 52, y = 92,  r = 8,   temp = 0.65, phase = 0.81, sat_count = 3},
-  {x = 24, y = 44,  r = 6.5, temp = 0.70, phase = 0.15, sat_count = 4},
-  {x = 102, y = 84, r = 7.5, temp = 0.35, phase = 0.68, sat_count = 2}
+  {x = 34, y = 104, r = 20,  temp = 0.80, phase = 0.00, sat_count = 4},
+  {x = 64, y = 62,  r = 15,  temp = 0.25, phase = 0.27, sat_count = 3},
+  {x = 94, y = 36,  r = 12,  temp = 0.15, phase = 0.54, sat_count = 2},
+  {x = 52, y = 92,  r = 10,   temp = 0.65, phase = 0.81, sat_count = 3}
+--   {x = 24, y = 44,  r = 8, temp = 0.70, phase = 0.15, sat_count = 3}
+--   {x = 102, y = 84, r = 7, temp = 0.35, phase = 0.68, sat_count = 2}
  },
 
  -- satellite metaballs (phase 4)

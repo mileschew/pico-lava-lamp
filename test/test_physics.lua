@@ -3,7 +3,10 @@
 run_test("cfg defaults are sane", function()
  assert_eq(cfg.bg_col, 0, "bg_col should be black (0)")
  assert_eq(cfg.wax_col, 11, "wax_col should be light green (11)")
- assert_true(cfg.cool_zone_y < cfg.heat_zone_y, "cool zone must be above heat zone")
+ assert_true(cfg.cool_zone_y < cfg.mid_cool_zone_y, "top cool zone must be above mid cool zone")
+ assert_true(cfg.mid_cool_zone_y < cfg.heat_zone_y, "mid cool zone must be above heat zone")
+ assert_true(cfg.mid_cool_rate > 0 and cfg.mid_cool_rate < cfg.cool_rate, "mid cool rate must be positive and smaller than cool rate")
+ assert_true(cfg.cull_mult > 0 and cfg.cull_mult <= cfg.bbox_mult, "cull_mult must be positive and <= bbox_mult")
 end)
 
 run_test("make_cluster uses flat schema and preserves temp=0", function()
@@ -68,10 +71,43 @@ run_test("cooling zone decreases temp and clamps at 0", function()
  assert_eq(c.temp, 0)
 end)
 
+run_test("mid cooling zone applies gentler cool rate and clamps at 0", function()
+ local mid_y = flr((cfg.cool_zone_y + cfg.mid_cool_zone_y) / 2)
+ local c = make_cluster(64, mid_y, 12, 0.5)
+ update_cluster_temp(c)
+ assert_near(c.temp, 0.5 - cfg.mid_cool_rate)
+
+ local b = make_cluster(64, cfg.cool_zone_y, 12, 0.5)
+ update_cluster_temp(b)
+ assert_near(b.temp, 0.5 - cfg.mid_cool_rate)
+
+ c.temp = 0.0005
+ update_cluster_temp(c)
+ assert_eq(c.temp, 0)
+end)
+
 run_test("neutral middle zone leaves temp unchanged", function()
- local c = make_cluster(64, 64, 12, 0.42)
+ local neutral_y = flr((cfg.mid_cool_zone_y + cfg.heat_zone_y) / 2)
+ local c = make_cluster(64, neutral_y, 12, 0.42)
  update_cluster_temp(c)
  assert_eq(c.temp, 0.42)
+
+ local b = make_cluster(64, cfg.mid_cool_zone_y, 12, 0.42)
+ update_cluster_temp(b)
+ assert_eq(b.temp, 0.42)
+end)
+
+run_test("mid cooling zone turns moderate rising blob around before top", function()
+ local c = make_cluster(64, cfg.mid_cool_zone_y, 12, 0.70)
+ local min_y_seen = c.y
+ for i = 1, 250 do
+  update_cluster(c)
+  if c.y < min_y_seen then min_y_seen = c.y end
+ end
+ assert_true(min_y_seen < cfg.mid_cool_zone_y, "must enter mid cooling zone")
+ assert_true(min_y_seen > cfg.cool_zone_y, "must turn around before top cooling zone")
+ assert_true(c.temp < 0.5, "must cool below neutral buoyancy")
+ assert_true(c.vy > 0, "must be descending after turnaround")
 end)
 
 run_test("buoyancy vs gravity and viscous drag", function()
@@ -211,7 +247,7 @@ end)
 run_test("cluster bbox initializes and updates on movement", function()
  local c = make_cluster(40, 50, 12, 0.8)
  assert_true(c.bbox != nil, "bbox must initialize on make_cluster")
- local m = cfg.bbox_mult
+ local m = min(cfg.cull_mult or cfg.bbox_mult, cfg.bbox_mult)
  local exp_x0, exp_y0 = c.x - c.r * m, c.y - c.r * m
  local exp_x1, exp_y1 = c.x + c.r * m, c.y + c.r * m
  for s in all(c.sats) do
@@ -337,7 +373,7 @@ run_test("combined cluster bbox expands to enclose distant satellite reach", fun
  c.sats[1].x = 76
  c.sats[1].y = 70
  update_cluster_bbox(c)
- local sr = c.sats[1].r * cfg.bbox_mult
+ local sr = c.sats[1].r * min(cfg.cull_mult or cfg.bbox_mult, cfg.bbox_mult)
  assert_eq(c.bbox.x1, ceil(76 + sr), "bbox x1 encloses satellite reach")
  assert_eq(c.bbox.y1, ceil(70 + sr), "bbox y1 encloses satellite reach")
 end)

@@ -33,6 +33,7 @@ function draw_debug()
  if not debug_enabled then return end
 
  line(0, cfg.cool_zone_y, cfg.max_x, cfg.cool_zone_y, cfg.zone_col)
+ line(0, cfg.mid_cool_zone_y, cfg.max_x, cfg.mid_cool_zone_y, cfg.zone_col)
  line(0, cfg.heat_zone_y, cfg.max_x, cfg.heat_zone_y, cfg.zone_col)
 
  for c in all(clusters) do
@@ -64,7 +65,7 @@ function draw_debug()
 
  print("cpu:" .. flr(stat(1) * 100 + 0.5) .. "%", 96, 2, cfg.text_col)
  print(
-  "hr:" .. fmt_dec(cfg.heat_rate, 10000) .. " cr:" .. fmt_dec(cfg.cool_rate, 10000),
+  "hr:" .. fmt_dec(cfg.heat_rate, 10000) .. " cr:" .. fmt_dec(cfg.cool_rate, 10000) .. " mc:" .. fmt_dec(cfg.mid_cool_rate, 10000),
   2, 9, cfg.text_col
  )
 end

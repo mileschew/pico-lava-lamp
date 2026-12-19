@@ -44,3 +44,17 @@ run_test("fmt_dec rounds cleanly for 2 and 4 decimal scales", function()
  assert_near(fmt_dec(-0.154, 100), -0.15, 0.0001)
  assert_near(fmt_dec(0.0045, 10000), 0.0045, 0.0001)
 end)
+
+run_test("draw_debug renders all thermal zone lines when enabled", function()
+ local saved_clusters = clusters
+ local saved_debug = debug_enabled
+ clusters = {}
+ debug_enabled = true
+ cls(cfg.bg_col)
+ draw_debug()
+ assert_eq(pget(2, cfg.cool_zone_y), cfg.zone_col, "top cool zone line drawn")
+ assert_eq(pget(2, cfg.mid_cool_zone_y), cfg.zone_col, "mid cool zone line drawn")
+ assert_eq(pget(2, cfg.heat_zone_y), cfg.zone_col, "heat zone line drawn")
+ clusters = saved_clusters
+ debug_enabled = saved_debug
+end)

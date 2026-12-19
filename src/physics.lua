@@ -2,7 +2,7 @@
 clusters = {}
 
 function update_cluster_bbox(c)
- local m = cfg.bbox_mult
+ local m = min(cfg.cull_mult or cfg.bbox_mult, cfg.bbox_mult)
  local reach = c.r * m
  local x0 = c.x - reach
  local y0 = c.y - reach
@@ -171,6 +171,8 @@ function update_cluster_temp(c)
   c.temp += cfg.heat_rate
  elseif c.y < cfg.cool_zone_y then
   c.temp -= cfg.cool_rate
+ elseif c.y < cfg.mid_cool_zone_y then
+  c.temp -= cfg.mid_cool_rate
  end
  c.temp = mid(0, c.temp, 1)
 end
