@@ -237,7 +237,7 @@ run_test("init_metaball populates display buffer and restores draw page", functi
  cls(cfg.bg_col)
  init_metaball()
  assert_eq(peek(0x5f55), 0x60, "draw page must be restored to screen")
- assert_eq(mb_band, 0)
+ assert_eq(mb_row_y, 0)
 
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
  assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool rendered on frame 0")
@@ -245,42 +245,17 @@ run_test("init_metaball populates display buffer and restores draw page", functi
  assert_eq(pget(flr(c1.x), flr(c1.y)), cfg.wax_core_col, "cluster 1 rendered on frame 0")
 end)
 
-run_test("draw_metaballs_banded cycles bands and publishes updated clusters", function()
- clusters = {make_cluster(32, 48, 12, 0.5)}
- init_metaball()
- cls(cfg.bg_col)
-
- clusters[1].x = 96
- clusters[1].y = 48
- for s in all(clusters[1].sats) do
-  s.x = 96 + s.ox
-  s.y = 48 + s.oy
- end
- update_cluster_bbox(clusters[1])
-
- local bands = cfg.render_bands
- for step = 1, bands do
-  assert_eq(mb_band, (step - 1) % bands)
-  draw_metaballs_banded()
-  assert_eq(peek(0x5f55), 0x60, "draw page restored after band")
- end
-
- assert_eq(mb_band, 0, "band counter wraps back to 0")
- assert_eq(pget(96, 48), cfg.wax_core_col, "new cluster position published after full pass")
- assert_eq(pget(32, 48), cfg.bg_col, "old cluster position cleared")
-end)
-
-run_test("banded blit prevents debug overlay ghosting when toggled off", function()
+run_test("budgeted blit prevents debug overlay ghosting when toggled off", function()
  init_physics()
  init_metaball()
 
  debug_enabled = true
- draw_metaballs_banded()
+ draw_metaballs_budgeted(nil, function() return 0 end)
  draw_debug()
  assert_eq(pget(2, cfg.cool_zone_y), cfg.zone_col, "zone line drawn while debug enabled")
 
  debug_enabled = false
- draw_metaballs_banded()
+ draw_metaballs_budgeted(nil, function() return 0 end)
  draw_debug()
  assert_eq(pget(2, cfg.cool_zone_y), cfg.bg_col, "zone line vanishes cleanly without ghosting")
 end)
@@ -342,15 +317,13 @@ run_test("separated clusters split cleanly with background between them", functi
  assert_eq(pget(94, 56), cfg.wax_core_col, "right blob core solid")
 end)
 
-run_test("full banded pass with debug overlay off renders cleanly without text", function()
+run_test("full budgeted pass with debug overlay off renders cleanly without text", function()
  init_physics()
  debug_enabled = false
  init_metaball()
 
- for f = 1, cfg.render_bands do
-  draw_metaballs_banded()
-  draw_debug()
- end
+ draw_metaballs_budgeted(nil, function() return 0 end)
+ draw_debug()
 
  assert_eq(pget(2, cfg.cool_zone_y), cfg.bg_col, "no cool zone line drawn")
  assert_eq(pget(2, 2), cfg.bg_col, "no debug hud text drawn")

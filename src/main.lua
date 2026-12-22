@@ -11,6 +11,6 @@ function _update()
 end
 
 function _draw()
- draw_metaballs_banded()
+ draw_metaballs_budgeted()
  draw_debug()
 end

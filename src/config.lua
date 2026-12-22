@@ -52,7 +52,7 @@ cfg = {
  -- metaball rendering (phases 2-3)
  grid_step = 4,         -- 4x4 coarse preview grid (phase 2 legacy)
  block_size = 8,        -- 8x8 coarse-to-fine block size
- render_bands = 4,      -- interleaved 8x8 block-row bands per full pass
+ cpu_budget = 0.72,     -- per-frame stat(1) budget for metaball row stepping
  backbuffer_addr = 0x0000,
  display_buf_addr = 0x8000,
  pool_buf_addr = 0xa000,

@@ -1,5 +1,5 @@
--- metaball: 16.16-safe field evaluation and coarse-to-fine banded renderer
-mb_band = 0
+-- metaball: 16.16-safe field evaluation and coarse-to-fine budgeted renderer
+mb_row_y = 0
 mb_balls = nil
 mb_groups = nil
 mb_pool_cache = nil
@@ -696,52 +696,63 @@ function draw_metaballs(balls)
  end
 end
 
--- Renders one interleaved band of 8x8 block rows into the spritesheet backbuffer.
-function render_metaball_band(band, bands, items, pool_cache)
- local bs = cfg.block_size
- local w = cfg.screen_w - 1
- local h = cfg.screen_h - 1
- local use_baked = mb_pool_baked and pool_cache == mb_pool_cache and mb_pool_y0 < cfg.screen_h
- poke(0x5f55, 0x00)
- for y0 = band * bs, h, bands * bs do
-  local y1 = min(y0 + bs - 1, h)
-  local row_baked = use_baked and y0 >= mb_pool_y0
-  if row_baked then
-   memcpy(cfg.backbuffer_addr + y0 * 64, cfg.pool_buf_addr + (y0 - mb_pool_y0) * 64, (y1 - y0 + 1) * 64)
-  else
-   rectfill(0, y0, w, y1, cfg.bg_col)
-  end
-  render_metaball_row(y0, y1, items, pool_cache, row_baked)
+-- Renders one 8x8 block row into the spritesheet backbuffer, restoring baked pool rows.
+local function _render_backbuffer_row(y0, items, pool_cache, use_baked)
+ local y1 = min(y0 + cfg.block_size - 1, cfg.screen_h - 1)
+ local row_baked = use_baked and y0 >= mb_pool_y0
+ if row_baked then
+  memcpy(cfg.backbuffer_addr + y0 * 64, cfg.pool_buf_addr + (y0 - mb_pool_y0) * 64, (y1 - y0 + 1) * 64)
+ else
+  rectfill(0, y0, cfg.screen_w - 1, y1, cfg.bg_col)
  end
- poke(0x5f55, 0x60)
+ render_metaball_row(y0, y1, items, pool_cache, row_baked)
 end
 
--- Pre-renders frame 0 into the backbuffer and display buffer so startup is tear-free.
-function init_metaball()
- mb_band = 0
- mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
- bake_pool_buffer(mb_pool_cache, mb_pool_y0)
- mb_groups = build_cluster_groups(clusters)
- for b = 0, cfg.render_bands - 1 do
-  render_metaball_band(b, cfg.render_bands, mb_groups, mb_pool_cache)
- end
- memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
-end
-
--- Advances one render band per frame in off-screen RAM and blits the completed frame.
-function draw_metaballs_banded()
- local bands = cfg.render_bands
+-- Advances the metaball pass row cursor until CPU budget or max_rows is reached; publishes on wrap.
+function step_metaball_pass(max_rows, budget_fn)
  if mb_pool_cache == nil or not mb_pool_baked then
   mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
   bake_pool_buffer(mb_pool_cache, mb_pool_y0)
  end
- if mb_band == 0 or mb_groups == nil then
+ if mb_row_y == 0 or mb_groups == nil then
   mb_groups = build_cluster_groups(clusters)
  end
- render_metaball_band(mb_band, bands, mb_groups, mb_pool_cache)
- if mb_band == bands - 1 then
-  memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
+ local bs = cfg.block_size
+ local h = cfg.screen_h
+ local limit = max_rows or ceil(h / bs)
+ local budget = cfg.cpu_budget
+ local use_baked = mb_pool_baked and mb_pool_y0 < h
+ local rows_done, published = 0, false
+ poke(0x5f55, 0x00)
+ while rows_done < limit and mb_row_y < h do
+  if rows_done > 0 and (budget_fn and budget_fn() or stat(1)) >= budget then
+   break
+  end
+  _render_backbuffer_row(mb_row_y, mb_groups, mb_pool_cache, use_baked)
+  mb_row_y += bs
+  rows_done += 1
  end
- mb_band = (mb_band + 1) % bands
+ poke(0x5f55, 0x60)
+ if mb_row_y >= h then
+  memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
+  mb_row_y = 0
+  published = true
+ end
+ return rows_done, published
+end
+
+-- Pre-renders frame 0 into the backbuffer and display buffer so startup is tear-free.
+function init_metaball()
+ mb_row_y = 0
+ mb_groups = nil
+ mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
+ bake_pool_buffer(mb_pool_cache, mb_pool_y0)
+ step_metaball_pass(nil, function() return 0 end)
+end
+
+-- Advances metaball rows within CPU budget in off-screen RAM and blits the completed frame.
+function draw_metaballs_budgeted(max_rows, budget_fn)
+ local rows_done, published = step_metaball_pass(max_rows, budget_fn)
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
+ return rows_done, published
 end
