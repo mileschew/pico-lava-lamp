@@ -619,3 +619,98 @@ run_test("update_satellite lerps orbit_r to target_orbit_r and decays transfer_c
  assert_eq(sat.orbit_r, sat.target_orbit_r, "orbit_r converges to target_orbit_r")
  assert_eq(sat.transfer_cd, 0, "transfer_cd clamps at zero")
 end)
+
+run_test("transfer_satellites ignores non-fused pairs and transfers fused satellites past hysteresis", function()
+ local a = make_cluster(44, 64, 12, 0.5, 0, 3)
+ local b = make_cluster(64, 64, 12, 0.5, 0, 3)
+ local s1 = a.sats[1]
+ local s2 = a.sats[2]
+ a.sats[3].x, a.sats[3].y = 44, 64
+ for s in all(b.sats) do s.x, s.y = 64, 64 end
+ s1.x, s1.y = 60, 64
+ s2.x, s2.y = 44, 64
+
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 3, "non-fused nil stick pair must not transfer")
+ assert_eq(#b.sats, 3, "non-fused nil stick pair receiver unchanged")
+
+ a.stick[b], b.stick[a] = 0.5, 0.5
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 3, "partially fused pair must not transfer")
+ assert_eq(#b.sats, 3, "partially fused pair receiver unchanged")
+
+ a.stick[b], b.stick[a] = 1, 1
+ s1.x, s1.y = 54.5, 64 -- da = 10.5, db = 9.5, ratio ~0.905 >= 0.85
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 3, "hysteresis blocks transfer near midpoint")
+ assert_eq(#b.sats, 3, "hysteresis blocks receiver change near midpoint")
+
+ s1.x, s1.y = 62, 64
+ s2.x, s2.y = 59, 64
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 2, "only one satellite transfers per pair per tick")
+ assert_eq(#b.sats, 4, "receiver gains one satellite")
+ local found_s1, found_s2 = false, false
+ for s in all(b.sats) do
+  if s == s1 then found_s1 = true end
+  if s == s2 then found_s2 = true end
+ end
+ assert_true(found_s1, "closest candidate transfers first")
+ assert_true(not found_s2, "second candidate waits for next tick")
+end)
+
+run_test("transfer_satellites enforces cooldown and min/max satellite count guards", function()
+ local a = make_cluster(44, 64, 12, 0.5, 0, 3)
+ local b = make_cluster(64, 64, 12, 0.5, 0, 3)
+ a.stick[b], b.stick[a] = 1, 1
+ for s in all(a.sats) do s.x, s.y = 44, 64 end
+ for s in all(b.sats) do s.x, s.y = 64, 64 end
+ local s1 = a.sats[1]
+ s1.x, s1.y = 62, 64
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 2, "initial transfer succeeds")
+ assert_eq(#b.sats, 4, "receiver count incremented")
+ assert_true(s1.transfer_cd > 0, "cooldown set after transfer")
+
+ s1.x, s1.y = 45, 64
+ transfer_satellites({a, b})
+ assert_eq(#a.sats, 2, "cooldown prevents ping-pong back to donor")
+ assert_eq(#b.sats, 4, "receiver keeps satellite during cooldown")
+
+ local min_a = make_cluster(44, 64, 12, 0.5, 0, cfg.sat_min_count)
+ local min_b = make_cluster(64, 64, 12, 0.5, 0, cfg.sat_min_count)
+ min_a.stick[min_b], min_b.stick[min_a] = 1, 1
+ min_a.sats[1].x, min_a.sats[1].y = 64, 64
+ min_b.sats[1].x, min_b.sats[1].y = 64, 64
+ transfer_satellites({min_a, min_b})
+ assert_eq(#min_a.sats, cfg.sat_min_count, "donor count cannot drop below sat_min_count")
+ assert_eq(#min_b.sats, cfg.sat_min_count, "min-count guard blocks transfer")
+
+ local src_c = make_cluster(44, 64, 12, 0.5, 0, 3)
+ local full_d = make_cluster(64, 64, 12, 0.5, 0, cfg.sat_max_count)
+ src_c.stick[full_d], full_d.stick[src_c] = 1, 1
+ for s in all(src_c.sats) do s.x, s.y = 44, 64 end
+ for s in all(full_d.sats) do s.x, s.y = 64, 64 end
+ src_c.sats[1].x, src_c.sats[1].y = 64, 64
+ transfer_satellites({src_c, full_d})
+ assert_eq(#src_c.sats, 3, "full receiver prevents donor transfer")
+ assert_eq(#full_d.sats, cfg.sat_max_count, "receiver count cannot exceed sat_max_count")
+end)
+
+run_test("multi-cluster simulation conserves total satellites and respects count bounds", function()
+ init_physics()
+ local total0 = 0
+ for c in all(clusters) do
+  total0 += #c.sats
+ end
+
+ for t = 1, 600 do
+  update_physics()
+  local total = 0
+  for c in all(clusters) do
+   total += #c.sats
+   assert_true(#c.sats >= cfg.sat_min_count and #c.sats <= cfg.sat_max_count, "cluster sat count stays in bounds")
+  end
+  assert_eq(total, total0, "total satellite count conserved")
+ end
+end)

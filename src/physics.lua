@@ -305,6 +305,43 @@ function transfer_satellite(src, dst, sat)
  return true
 end
 
+local function _scan_sat_transfer(src, dst, best_ratio, best_src, best_dst, best_sat)
+ if #src.sats <= cfg.sat_min_count or #dst.sats >= cfg.sat_max_count then
+  return best_ratio, best_src, best_dst, best_sat
+ end
+ for s in all(src.sats) do
+  if (s.transfer_cd or 0) <= 0 then
+   local ds = safe_dist(s.x - src.x, s.y - src.y)
+   local dd = safe_dist(s.x - dst.x, s.y - dst.y)
+   if ds > 0.01 and dd < ds * best_ratio then
+    best_ratio = dd / ds
+    best_src, best_dst, best_sat = src, dst, s
+   end
+  end
+ end
+ return best_ratio, best_src, best_dst, best_sat
+end
+
+function transfer_satellites(list)
+ local n = #list
+ local margin = cfg.sat_transfer_margin
+ for i = 1, n - 1 do
+  local a = list[i]
+  if a.stick != nil and a.sats != nil then
+   for j = i + 1, n do
+    local b = list[j]
+    if b.sats != nil and a.stick[b] == 1 then
+     local br, bs, bd, bsat = _scan_sat_transfer(a, b, margin, nil, nil, nil)
+     br, bs, bd, bsat = _scan_sat_transfer(b, a, br, bs, bd, bsat)
+     if bsat != nil then
+      transfer_satellite(bs, bd, bsat)
+     end
+    end
+   end
+  end
+ end
+end
+
 function update_cluster(c)
  update_cluster_temp(c)
  update_cluster_motion(c)
@@ -318,4 +355,5 @@ function update_physics()
  for c in all(clusters) do
   update_cluster(c)
  end
+ transfer_satellites(clusters)
 end
