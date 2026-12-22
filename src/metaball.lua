@@ -319,96 +319,13 @@ local function _eval_corner(px, py)
  return pval + comb * _fw, win_g, pval + best * _fw
 end
 
--- Renders a 4x4 (or clipped) sub-block at 1x1 pixel precision.
+-- Renders a 4x4 (or clipped) multi-cluster crease sub-block at 1x1 pixel precision.
 local function _render_subblock_1x1(qx0, qy0, qx1, qy1)
  local bx, by, kx, ky, sy2 = _bx, _by, _kx, _ky, _sy2
  local n, fw, pc = _n, _fw, _pc
  local t_rim, t_core, rim_col, core_col = _trim, _tcore, _rimc, _corec
-
- if _use_grp then
-  local gs, ge, ng = _gs, _ge, _ng
-  local mode, bs, gv = _blk_mode, _blk_s, _gsum
-  for py = qy0, qy1 do
-   for i = 1, n do
-    local sy = (py - by[i]) * ky[i]
-    sy2[i] = sy * sy
-   end
-   local prow = pc != nil and pc[py] or nil
-   if mode == 0 then
-    for px = qx0, qx1 do
-     local pval = prow != nil and prow[px] or 0
-     local best = 0
-     for g = 1, ng do
-      local gsum = 0
-      for i = gs[g], ge[g] do
-       local sx = (px - bx[i]) * kx[i]
-       local q = sx * sx + sy2[i]
-       if q < 1 then
-        local t = 1 - q
-        gsum += t * t * t
-       end
-      end
-      if gsum > best then best = gsum end
-     end
-     local sum = pval + best * fw
-     if sum >= t_rim then
-      pset(px, py, sum >= t_core and core_col or rim_col)
-     end
-    end
-   else
-    for px = qx0, qx1 do
-     local pval = prow != nil and prow[px] or 0
-     local best, total = 0, 0
-     for g = 1, ng do
-      local gsum = 0
-      for i = gs[g], ge[g] do
-       local sx = (px - bx[i]) * kx[i]
-       local q = sx * sx + sy2[i]
-       if q < 1 then
-        local t = 1 - q
-        gsum += t * t * t
-       end
-      end
-      gv[g] = gsum
-      total += gsum
-      if gsum > best then best = gsum end
-     end
-     local comb = mode == 1 and (best + (total - best) * bs) or _mix_blk(gv, ng)
-     local sum = pval + comb * fw
-     if sum >= t_rim then
-      pset(px, py, sum >= t_core and core_col or rim_col)
-     end
-    end
-   end
-  end
-  return
- end
-
- if n == 1 then
-  local b1x, b1y = bx[1], by[1]
-  local k1x, k1y = kx[1], ky[1]
-  for py = qy0, qy1 do
-   local sy = (py - b1y) * k1y
-   local sy2_1 = sy * sy
-   local prow = pc != nil and pc[py] or nil
-   for px = qx0, qx1 do
-    local pval = prow != nil and prow[px] or 0
-    local sum = pval
-    if sy2_1 < 1 then
-     local sx = (px - b1x) * k1x
-     local q = sx * sx + sy2_1
-     if q < 1 then
-      local t = 1 - q
-      sum += t * t * t * fw
-     end
-    end
-    if sum >= t_rim then
-     pset(px, py, sum >= t_core and core_col or rim_col)
-    end
-   end
-  end
-  return
- end
+ local gs, ge, ng = _gs, _ge, _ng
+ local mode, bs, gv = _blk_mode, _blk_s, _gsum
 
  for py = qy0, qy1 do
   for i = 1, n do
@@ -416,27 +333,89 @@ local function _render_subblock_1x1(qx0, qy0, qx1, qy1)
    sy2[i] = sy * sy
   end
   local prow = pc != nil and pc[py] or nil
-  for px = qx0, qx1 do
-   local pval = prow != nil and prow[px] or 0
-   local csum = 0
-   for i = 1, n do
-    local sx = (px - bx[i]) * kx[i]
-    local q = sx * sx + sy2[i]
-    if q < 1 then
-     local t = 1 - q
-     csum += t * t * t
+  if mode == 0 then
+   for px = qx0, qx1 do
+    local pval = prow != nil and prow[px] or 0
+    local best = 0
+    for g = 1, ng do
+     local gsum = 0
+     for i = gs[g], ge[g] do
+      local sx = (px - bx[i]) * kx[i]
+      local q = sx * sx + sy2[i]
+      if q < 1 then
+       local t = 1 - q
+       gsum += t * t * t
+      end
+     end
+     if gsum > best then best = gsum end
+    end
+    local sum = pval + best * fw
+    if sum >= t_rim then
+     pset(px, py, sum >= t_core and core_col or rim_col)
     end
    end
-   local sum = pval + csum * fw
-   if sum >= t_rim then
-    pset(px, py, sum >= t_core and core_col or rim_col)
+  else
+   for px = qx0, qx1 do
+    local pval = prow != nil and prow[px] or 0
+    local best, total = 0, 0
+    for g = 1, ng do
+     local gsum = 0
+     for i = gs[g], ge[g] do
+      local sx = (px - bx[i]) * kx[i]
+      local q = sx * sx + sy2[i]
+      if q < 1 then
+       local t = 1 - q
+       gsum += t * t * t
+      end
+     end
+     gv[g] = gsum
+     total += gsum
+     if gsum > best then best = gsum end
+    end
+    local comb = mode == 1 and (best + (total - best) * bs) or _mix_blk(gv, ng)
+    local sum = pval + comb * fw
+    if sum >= t_rim then
+     pset(px, py, sum >= t_core and core_col or rim_col)
+    end
    end
   end
  end
 end
 
--- Skips uniform empty quadrants, fast-fills solid core quadrants, or refines 1x1.
-local function _render_quadrant(qx0, qy0, qx1, qy1, q00, q10, q01, q11, solid)
+-- Bilinearly interpolates non-creased quadrants; preserves exact 1x1 on multi-cluster creases.
+local function _render_quadrant(qx0, qy0, qx1, qy1, q00, q10, q01, q11, solid, inv_dx, inv_dy)
+ if not _use_grp then
+  local t_rim, t_core, rim_col, core_col = _trim, _tcore, _rimc, _corec
+  if q00 < t_rim and q10 < t_rim and q01 < t_rim and q11 < t_rim then
+   return
+  end
+  if q00 >= t_core and q10 >= t_core and q01 >= t_core and q11 >= t_core then
+   rectfill(qx0, qy0, qx1, qy1, core_col)
+   return
+  end
+  if q00 >= t_rim and q10 >= t_rim and q01 >= t_rim and q11 >= t_rim and
+     q00 < t_core and q10 < t_core and q01 < t_core and q11 < t_core then
+   rectfill(qx0, qy0, qx1, qy1, rim_col)
+   return
+  end
+  local dl = (q01 - q00) * inv_dy
+  local dr = (q11 - q10) * inv_dy
+  local vl, vr = q00, q10
+  for py = qy0, qy1 do
+   local dv = (vr - vl) * inv_dx
+   local v = vl
+   for px = qx0, qx1 do
+    if v >= t_rim then
+     pset(px, py, v >= t_core and core_col or rim_col)
+    end
+    v += dv
+   end
+   vl += dl
+   vr += dr
+  end
+  return
+ end
+
  if q00 < _tskip4 and q10 < _tskip4 and q01 < _tskip4 and q11 < _tskip4 then
   return
  end
@@ -525,6 +504,10 @@ local function _render_block_8x8(x0, y0, x1, y1)
  local ym = min(y0 + 4, y1)
  local x_mid = min(x0 + 3, x1)
  local y_mid = min(y0 + 3, y1)
+ local inv_lx = xm > x0 and 1 / (xm - x0) or 0
+ local inv_rx = x1 > xm and 1 / (x1 - xm) or 0
+ local inv_ty = ym > y0 and 1 / (ym - y0) or 0
+ local inv_by = y1 > ym and 1 / (y1 - ym) or 0
  local cm0, wm0, mm0 = _eval_corner(xm, y0)
  local c0m, w0m, m0m = _eval_corner(x0, ym)
  local cmm, wmm, mmm = _eval_corner(xm, ym)
@@ -533,24 +516,28 @@ local function _render_block_8x8(x0, y0, x1, y1)
 
  _render_quadrant(
   x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
-  _is_same_solid(w00, wm0, w0m, wmm, m00, mm0, m0m, mmm, _tsol4)
+  _is_same_solid(w00, wm0, w0m, wmm, m00, mm0, m0m, mmm, _tsol4),
+  inv_lx, inv_ty
  )
  if xm <= x1 and x_mid < x1 then
   _render_quadrant(
    xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
-   _is_same_solid(wm0, w10, wmm, w1m, mm0, m10, mmm, m1m, _tsol4)
+   _is_same_solid(wm0, w10, wmm, w1m, mm0, m10, mmm, m1m, _tsol4),
+   inv_rx, inv_ty
   )
  end
  if ym <= y1 and y_mid < y1 then
   _render_quadrant(
    x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
-   _is_same_solid(w0m, wmm, w01, wm1, m0m, mmm, m01, mm1, _tsol4)
+   _is_same_solid(w0m, wmm, w01, wm1, m0m, mmm, m01, mm1, _tsol4),
+   inv_lx, inv_by
   )
  end
  if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
   _render_quadrant(
    xm, ym, x1, y1, cmm, c1m, cm1, c11,
-   _is_same_solid(wmm, w1m, wm1, w11, mmm, m1m, mm1, m11, _tsol4)
+   _is_same_solid(wmm, w1m, wm1, w11, mmm, m1m, mm1, m11, _tsol4),
+   inv_rx, inv_by
   )
  end
 end

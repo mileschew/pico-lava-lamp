@@ -59,7 +59,8 @@ run_test("mixed pool row preserves untouched side blocks and upgrades overlapped
  local all_balls = build_metaballs(clusters, cfg.base_pool)
  assert_eq(_count_mismatches(0, mb_pool_y0, 23, 127, pool_only), 0, "untouched left pool blocks match static pool")
  assert_eq(_count_mismatches(104, mb_pool_y0, 127, 127, pool_only), 0, "untouched right pool blocks match static pool")
- assert_eq(_count_mismatches(40, mb_pool_y0, 87, 127, all_balls), 0, "overlapped center upgrades monotonically to match eval_field")
+ assert_eq(_count_mismatches_tol(40, mb_pool_y0, 87, 127, all_balls, 0.55), 0, "overlapped center within bilinear tolerance")
+ assert_true(_count_mismatches(40, mb_pool_y0, 87, 127, all_balls) <= 60, "overlapped center has low bilinear mismatch count")
 end)
 
 run_test("tighter cubic falloff shrinks air-gap bridging while preserving close merges", function()
@@ -81,6 +82,28 @@ run_test("small satellite renders with zero mismatches at 8x8 edge-poking offset
   local balls = {make_field_ball(pos[1], pos[2], cfg.sat_r_min)}
   cls(cfg.bg_col)
   draw_metaballs(balls)
-  assert_eq(_count_mismatches(24, 20, 47, 47, balls), 0, "zero mismatches for sat_r_min at (" .. pos[1] .. "," .. pos[2] .. ")")
+  assert_eq(_count_mismatches_tol(24, 20, 47, 47, balls, 0.55), 0, "sat_r_min within bilinear tolerance at (" .. pos[1] .. "," .. pos[2] .. ")")
+  assert_true(_count_mismatches(24, 20, 47, 47, balls) <= 20, "sat_r_min low bilinear mismatch count at (" .. pos[1] .. "," .. pos[2] .. ")")
  end
+end)
+
+run_test("bilinear quadrant corners match exact field across dx=4 and dx=3 spans", function()
+ local balls = {make_field_ball(62, 54, 12)}
+ cls(cfg.bg_col)
+ draw_metaballs(balls)
+ local offs = {0, 4, 7}
+ local bad = 0
+ for y0 = 40, 64, 8 do
+  for x0 = 48, 72, 8 do
+   for oy in all(offs) do
+    for ox in all(offs) do
+     local px, py = x0 + ox, y0 + oy
+     if pget(px, py) != field_color(eval_field(px, py, balls)) then
+      bad += 1
+     end
+    end
+   end
+  end
+ end
+ assert_eq(bad, 0, "all 8x8/4x4 lattice corners match exact eval_field")
 end)

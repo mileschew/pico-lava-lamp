@@ -43,8 +43,8 @@ run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_gr
  init_metaball()
  cls(cfg.bg_col)
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
- assert_eq(_count_grp_mismatches_tol(0, 0, 127, 127, mb_groups, mb_pool_cache, 0.06), 0, "all 16384 pixels within cull tail tolerance")
- assert_true(_count_grp_mismatches(0, 0, 127, 127, mb_groups, mb_pool_cache) <= 6, "full screen has minimal cull-boundary diffs")
+ assert_eq(_count_grp_mismatches_tol(0, 0, 127, 127, mb_groups, mb_pool_cache, 0.55), 0, "all 16384 pixels within bilinear tolerance")
+ assert_true(_count_grp_mismatches(0, 0, 127, 127, mb_groups, mb_pool_cache) <= 250, "full screen has low bilinear mismatch count")
 end)
 
 run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", function()
@@ -121,8 +121,8 @@ run_test("passing clusters with satellites bridge smoothly with zero pixel misma
   end
  end
  assert_true(bridged, "passing organic clusters bridge across gap")
- assert_eq(_count_grp_mismatches_tol(24, 32, 99, 87, groups, nil, 0.06), 0, "cluster-culled render within cull tail tolerance across bridge")
- assert_true(_count_grp_mismatches(24, 32, 99, 87, groups) <= 6, "passing bridge has minimal cull-boundary diffs")
+ assert_eq(_count_grp_mismatches_tol(24, 32, 99, 87, groups, nil, 0.55), 0, "cluster-culled render within bilinear tolerance across bridge")
+ assert_true(_count_grp_mismatches(24, 32, 99, 87, groups) <= 100, "passing bridge has low bilinear mismatch count")
 end)
 
 run_test("contact hysteresis keeps near misses crisp, fuses stuck pairs, and ramps smoothly", function()
@@ -147,7 +147,8 @@ run_test("contact hysteresis keeps near misses crisp, fuses stuck pairs, and ram
  local f_half = eval_groups_field(64, 50, g_half, nil)
  assert_true(f_half > f_max and f_half < f_sum, "partial stick interpolates strictly between max and sum")
  _render_rows(32, 71, g_half)
- assert_eq(_count_grp_mismatches(32, 32, 95, 71, g_half), 0, "partial stick renders with zero mismatches")
+ assert_eq(_count_grp_mismatches(56, 40, 71, 63, g_half), 0, "partial stick overlap band exact 1x1")
+ assert_eq(_count_grp_mismatches_tol(32, 32, 95, 71, g_half, nil, 0.12), 0, "partial stick outer region within bilinear tolerance")
 end)
 
 run_test("super-group merging collapses fused pair plus third cluster to two groups cleanly", function()
@@ -158,8 +159,8 @@ run_test("super-group merging collapses fused pair plus third cluster to two gro
  local groups = build_cluster_groups({a, b, c})
  assert_eq(#groups, 2, "fused pair merges into one super-group")
  _render_rows(16, 87, groups)
- assert_eq(_count_grp_mismatches_tol(24, 16, 99, 87, groups, nil, 0.06), 0, "super-group render within cull tail tolerance")
- assert_true(_count_grp_mismatches(24, 16, 99, 87, groups) <= 6, "super-group render has minimal cull-boundary diffs")
+ assert_eq(_count_grp_mismatches_tol(24, 16, 99, 87, groups, nil, 0.12), 0, "super-group render within bilinear tolerance")
+ assert_true(_count_grp_mismatches(24, 16, 99, 87, groups) <= 80, "super-group render has low bilinear mismatch count")
 end)
 
 run_test("three overlapping clusters with partial stick exercise _mix_blk with zero mismatches", function()
@@ -170,7 +171,8 @@ run_test("three overlapping clusters with partial stick exercise _mix_blk with z
  local groups = build_cluster_groups({a, b, c})
  assert_eq(#groups, 3, "partial stick must not merge into super-group")
  _render_rows(16, 87, groups)
- assert_eq(_count_grp_mismatches(24, 16, 99, 87, groups), 0, "partial 3-cluster _mix_blk renders with zero mismatches")
+ assert_eq(_count_grp_mismatches(48, 32, 79, 63, groups), 0, "partial 3-cluster _mix_blk overlap exact 1x1")
+ assert_eq(_count_grp_mismatches_tol(24, 16, 99, 87, groups, nil, 0.12), 0, "partial 3-cluster outer region within bilinear tolerance")
 end)
 
 run_test("intra-cluster parent and satellite still sum in midair", function()
@@ -195,5 +197,22 @@ run_test("midair crease renders with zero mismatches and no false solid-core fil
  local groups = build_cluster_groups({a, b})
  _render_rows(32, 71, groups)
  assert_eq(pget(63, 52), cfg.bg_col, "midair crease stays background with no false solid fill")
- assert_eq(_count_grp_mismatches(32, 32, 95, 71, groups), 0, "midair crease matches exact eval_groups_field pixel-for-pixel")
+ assert_eq(_count_grp_mismatches(56, 40, 71, 63, groups), 0, "midair crease overlap band matches exact eval_groups_field")
+ assert_eq(_count_grp_mismatches_tol(32, 32, 95, 71, groups, nil, 0.12), 0, "midair crease outer region within bilinear tolerance")
+end)
+
+run_test("fused pair interpolates bilinearly while unstuck pair keeps exact crease", function()
+ local a = make_cluster(50, 52, 12, 0.5, 0, 0)
+ local b = make_cluster(76, 52, 12, 0.5, 0, 0)
+ local g_max = build_cluster_groups({a, b})
+ _render_rows(32, 71, g_max)
+ assert_eq(pget(63, 52), cfg.bg_col, "unstuck crease stays unbridged")
+ assert_eq(_count_grp_mismatches(56, 40, 71, 63, g_max), 0, "unstuck overlap uses exact 1x1")
+
+ a.stick[b], b.stick[a] = 1, 1
+ local g_sum = build_cluster_groups({a, b})
+ _render_rows(32, 71, g_sum)
+ assert_true(pget(63, 52) != cfg.bg_col, "fused pair bridges smoothly")
+ assert_eq(_count_grp_mismatches_tol(32, 32, 95, 71, g_sum, nil, 0.12), 0, "fused pair bilinear within tolerance")
+ assert_true(_count_grp_mismatches(32, 32, 95, 71, g_sum) <= 35, "fused pair low bilinear mismatch count")
 end)
