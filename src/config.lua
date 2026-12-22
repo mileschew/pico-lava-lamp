@@ -57,12 +57,12 @@ cfg = {
  display_buf_addr = 0x8000,
  screen_addr = 0x6000,
  screen_bytes = 0x2000,
- t_skip = 0.48,         -- conservative 8x8 4-corner skip threshold
- t_skip_4 = 0.75,       -- conservative 4x4 4-corner skip threshold
+ t_skip = 0.43,         -- conservative 8x8 4-corner skip threshold
+ t_skip_4 = 0.67,       -- conservative 4x4 4-corner skip threshold
  t_rim = 0.9,           -- outer wax boundary threshold
  t_core = 2.0,         -- inner wax core threshold
- t_solid_4 = 1.66,      -- conservative 4x4 4-corner solid-core threshold
- t_solid_core = 1.78,   -- conservative 8x8 4-corner solid-core threshold
+ t_solid_4 = 2.12,      -- conservative 4x4 4-corner solid-core threshold
+ t_solid_core = 2.25,   -- conservative 8x8 4-corner solid-core threshold
  bbox_mult = 2.0,       -- influence reach multiplier on rx/ry for compact support
  cull_mult = 1.7,       -- tighter culling window multiplier on rx/ry (<= bbox_mult)
  stick_merge_in = 1.12,  -- (r1 + r2) multiplier where touching clusters begin fusing
