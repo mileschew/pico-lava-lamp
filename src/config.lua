@@ -6,7 +6,6 @@ cfg = {
 
  -- early dev colors (phases 1-2.3)
  bg_col = 0,            -- black
- wax_col = 11,          -- light green
  wax_rim_col = 3,       -- dark green outer wax rim
  wax_core_col = 11,     -- light green brighter inner wax core
  bbox_col = 1,          -- dark blue for debug bounding boxes
@@ -50,9 +49,8 @@ cfg = {
  max_y = 131,
 
  -- metaball rendering (phases 2-3)
- grid_step = 4,         -- 4x4 coarse preview grid (phase 2 legacy)
  block_size = 8,        -- 8x8 coarse-to-fine block size
- cpu_budget = 0.72,     -- per-frame stat(1) budget for metaball row stepping
+ cpu_budget = 0.7,     -- per-frame stat(1) budget for metaball row stepping
  backbuffer_addr = 0x0000,
  display_buf_addr = 0x8000,
  pool_buf_addr = 0xa000,
@@ -65,13 +63,15 @@ cfg = {
  t_solid_4 = 2.12,      -- conservative 4x4 4-corner solid-core threshold
  t_solid_core = 2.25,   -- conservative 8x8 4-corner solid-core threshold
  bbox_mult = 2.0,       -- influence reach multiplier on rx/ry for compact support
- cull_mult = 1.7,       -- tighter culling window multiplier on rx/ry (<= bbox_mult)
+ cull_mult = 1.6,       -- tighter culling window multiplier on rx/ry (<= bbox_mult)
  stick_merge_in = 1.12,  -- (r1 + r2) multiplier where touching clusters begin fusing
  stick_merge_out = 1.55, -- (r1 + r2) multiplier where separated clusters reset to max
  stick_ramp_rate = 0.12, -- per-tick ramp from 0 -> 1 while fusing (~8 ticks)
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},
+  {x = 60, y = 125, rx = 26, ry = 11},
+  {x = 68, y = 125, rx = 26, ry = 11},
   {x = 81, y = 128, rx = 26, ry = 11},
   {x = 113, y = 129, rx = 24, ry = 10}
  },

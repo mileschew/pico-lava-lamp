@@ -2,7 +2,6 @@
 
 run_test("cfg defaults are sane", function()
  assert_eq(cfg.bg_col, 0, "bg_col should be black (0)")
- assert_eq(cfg.wax_col, 11, "wax_col should be light green (11)")
  assert_true(cfg.cool_zone_y < cfg.mid_cool_zone_y, "top cool zone must be above mid cool zone")
  assert_true(cfg.mid_cool_zone_y < cfg.heat_zone_y, "mid cool zone must be above heat zone")
  assert_true(cfg.mid_cool_rate > 0 and cfg.mid_cool_rate < cfg.cool_rate, "mid cool rate must be positive and smaller than cool rate")
