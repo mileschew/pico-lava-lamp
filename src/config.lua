@@ -55,6 +55,7 @@ cfg = {
  render_bands = 4,      -- interleaved 8x8 block-row bands per full pass
  backbuffer_addr = 0x0000,
  display_buf_addr = 0x8000,
+ pool_buf_addr = 0xa000,
  screen_addr = 0x6000,
  screen_bytes = 0x2000,
  t_skip = 0.43,         -- conservative 8x8 4-corner skip threshold

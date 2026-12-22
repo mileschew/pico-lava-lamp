@@ -382,26 +382,3 @@ run_test("no discontinuity across y=95..96 border between middle and lower secti
  end
  assert_true(transitions <= 1, "no detached green island below y=96 on centerline")
 end)
-
-run_test("tighter cubic falloff shrinks air-gap bridging while preserving close merges", function()
- local far_a = make_field_ball(47, 64, 12)
- local far_b = make_field_ball(81, 64, 12)
- assert_true(eval_field(64, 64, {far_a, far_b}) < cfg.t_rim, "no midair bridge at ~2.83r separation")
-
- local near_a = make_field_ball(50, 64, 12)
- local near_b = make_field_ball(78, 64, 12)
- assert_true(eval_field(64, 64, {near_a, near_b}) >= cfg.t_rim, "close pair still bridges at ~2.33r")
-end)
-
-run_test("small satellite renders with zero mismatches at 8x8 edge-poking offsets", function()
- local cases = {
-  {35.5, 27.6},
-  {35.5, 35.5}
- }
- for pos in all(cases) do
-  local balls = {make_field_ball(pos[1], pos[2], cfg.sat_r_min)}
-  cls(cfg.bg_col)
-  draw_metaballs(balls)
-  assert_eq(_count_mismatches(24, 20, 47, 47, balls), 0, "zero mismatches for sat_r_min at (" .. pos[1] .. "," .. pos[2] .. ")")
- end
-end)

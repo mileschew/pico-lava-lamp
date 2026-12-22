@@ -4,6 +4,7 @@ mb_balls = nil
 mb_groups = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
+mb_pool_baked = false
 
 local _bx, _by, _kx, _ky, _sy2, _gs, _ge = {}, {}, {}, {}, {}, {}, {}
 local _grp, _gsum = {}, {}
@@ -554,9 +555,40 @@ local function _render_block_8x8(x0, y0, x1, y1)
  end
 end
 
+-- Pre-renders the static base-pool strip once into user RAM for fast memcpy restore.
+function bake_pool_buffer(pool_cache, vis_y0)
+ if pool_cache == nil or vis_y0 == nil or vis_y0 >= cfg.screen_h then
+  mb_pool_baked = true
+  return
+ end
+ local prev_page = peek(0x5f55)
+ local w = cfg.screen_w - 1
+ local h = cfg.screen_h - 1
+ local t_rim = cfg.t_rim
+ local t_core = cfg.t_core
+ local rim_col = cfg.wax_rim_col
+ local core_col = cfg.wax_core_col
+ poke(0x5f55, 0x00)
+ rectfill(0, vis_y0, w, h, cfg.bg_col)
+ for py = vis_y0, h do
+  local row = pool_cache[py]
+  if row != nil then
+   for px = 0, w do
+    local v = row[px]
+    if v >= t_rim then
+     pset(px, py, v >= t_core and core_col or rim_col)
+    end
+   end
+  end
+ end
+ poke(0x5f55, prev_page)
+ memcpy(cfg.pool_buf_addr, cfg.backbuffer_addr + vis_y0 * 64, (cfg.screen_h - vis_y0) * 64)
+ mb_pool_baked = true
+end
+
 -- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups or flat balls.
-function render_metaball_row(y0, y1, items, pool_cache)
- local has_vis_pool = pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
+function render_metaball_row(y0, y1, items, pool_cache, pool_baked)
+ local need_pool = not pool_baked and pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
  local is_groups = #items > 0 and items[1].balls != nil
  local row_items = {}
 
@@ -576,7 +608,7 @@ function render_metaball_row(y0, y1, items, pool_cache)
   end
  end
 
- if #row_items == 0 and not has_vis_pool then return end
+ if #row_items == 0 and not need_pool then return end
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
@@ -635,7 +667,7 @@ function render_metaball_row(y0, y1, items, pool_cache)
    end
   end
 
-  if n > 0 or has_vis_pool then
+  if n > 0 or need_pool then
    _n = n
    _ng = ng
    if not is_groups or ng <= 1 then
@@ -682,11 +714,17 @@ function render_metaball_band(band, bands, items, pool_cache)
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
  local h = cfg.screen_h - 1
+ local use_baked = mb_pool_baked and pool_cache == mb_pool_cache and mb_pool_y0 < cfg.screen_h
  poke(0x5f55, 0x00)
  for y0 = band * bs, h, bands * bs do
   local y1 = min(y0 + bs - 1, h)
-  rectfill(0, y0, w, y1, cfg.bg_col)
-  render_metaball_row(y0, y1, items, pool_cache)
+  local row_baked = use_baked and y0 >= mb_pool_y0
+  if row_baked then
+   memcpy(cfg.backbuffer_addr + y0 * 64, cfg.pool_buf_addr + (y0 - mb_pool_y0) * 64, (y1 - y0 + 1) * 64)
+  else
+   rectfill(0, y0, w, y1, cfg.bg_col)
+  end
+  render_metaball_row(y0, y1, items, pool_cache, row_baked)
  end
  poke(0x5f55, 0x60)
 end
@@ -695,6 +733,7 @@ end
 function init_metaball()
  mb_band = 0
  mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
+ bake_pool_buffer(mb_pool_cache, mb_pool_y0)
  mb_groups = build_cluster_groups(clusters)
  for b = 0, cfg.render_bands - 1 do
   render_metaball_band(b, cfg.render_bands, mb_groups, mb_pool_cache)
@@ -705,8 +744,9 @@ end
 -- Advances one render band per frame in off-screen RAM and blits the completed frame.
 function draw_metaballs_banded()
  local bands = cfg.render_bands
- if mb_pool_cache == nil then
+ if mb_pool_cache == nil or not mb_pool_baked then
   mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
+  bake_pool_buffer(mb_pool_cache, mb_pool_y0)
  end
  if mb_band == 0 or mb_groups == nil then
   mb_groups = build_cluster_groups(clusters)
