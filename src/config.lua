@@ -12,6 +12,7 @@ cfg = {
  zone_col = 5,          -- dark grey for debug zone lines
  text_col = 7,          -- white for debug text
  sat_debug_col = 8,     -- red 1px satellite markers in debug view
+ sat_cd_debug_col = 7, -- blue 1px satellite markers while in transfer cooldown
 
  -- thermal zones (0 = top, 127 = bottom)
  cool_zone_y = 32,
@@ -108,5 +109,6 @@ cfg = {
  sat_orbit_lerp = 0.08,      -- per-tick lerp rate of orbit_r toward target_orbit_r
 
  -- debug
- debug_default = true
+ debug_default = true,
+ cpu_window_ticks = 90  -- 3-second min/max CPU window at 30fps
 }
