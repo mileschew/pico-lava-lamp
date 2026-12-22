@@ -177,9 +177,27 @@ function update_cluster_temp(c)
  c.temp = mid(0, c.temp, 1)
 end
 
+function wall_horizontal_force(c)
+ local center_x = (cfg.min_x + cfg.max_x) * 0.5
+ local hi_y = cfg.max_y - c.r
+ local lo_y = cfg.min_y + c.r
+ if c.y >= hi_y then
+  local ramp = max(1, c.r)
+  return mid(-1, (center_x - c.x) / ramp, 1) * cfg.bottom_center_force
+ elseif c.y <= lo_y then
+  local dx = c.x - center_x
+  if dx > 0 then
+   return cfg.top_edge_force
+  elseif dx < 0 then
+   return -cfg.top_edge_force
+  end
+ end
+ return 0
+end
+
 function update_cluster_motion(c)
  c.phase = (c.phase + cfg.wander_speed) % 1
- c.vx += cos(c.phase) * cfg.wander_force
+ c.vx += cos(c.phase) * cfg.wander_force + wall_horizontal_force(c)
  c.vy += cfg.gravity - c.temp * cfg.buoyancy_scale
  c.vx *= cfg.drag
  c.vy *= cfg.drag

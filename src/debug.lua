@@ -29,6 +29,10 @@ function update_debug()
  if btnp(2) then adjust_cool_rate(cfg.rate_step) end
 end
 
+function debug_cluster_hud(c)
+ return "y:" .. flr(c.y + 0.5) .. " vx:" .. fmt_dec(c.vx, 100) .. " vy:" .. fmt_dec(c.vy, 100)
+end
+
 function draw_debug()
  if not debug_enabled then return end
 
@@ -56,11 +60,7 @@ function draw_debug()
  end
 
  if #clusters > 0 then
-  local c = clusters[1]
-  print(
-   "t:" .. fmt_dec(c.temp, 100) .. " y:" .. flr(c.y + 0.5) .. " vy:" .. fmt_dec(c.vy, 100),
-   2, 2, cfg.text_col
-  )
+  print(debug_cluster_hud(clusters[1]), 2, 2, cfg.text_col)
  end
 
  print("cpu:" .. flr(stat(1) * 100 + 0.5) .. "%", 96, 2, cfg.text_col)

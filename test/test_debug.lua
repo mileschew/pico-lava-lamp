@@ -58,3 +58,9 @@ run_test("draw_debug renders all thermal zone lines when enabled", function()
  clusters = saved_clusters
  debug_enabled = saved_debug
 end)
+
+run_test("debug_cluster_hud reports y, vx, and vy without temp", function()
+ local c = {y = 104.2, vx = -0.146, vy = 0.254, temp = 0.8}
+ local s = debug_cluster_hud(c)
+ assert_eq(s, "y:104 vx:-0.15 vy:0.25")
+end)

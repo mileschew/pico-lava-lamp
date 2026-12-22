@@ -7,6 +7,9 @@ run_test("cfg defaults are sane", function()
  assert_true(cfg.mid_cool_zone_y < cfg.heat_zone_y, "mid cool zone must be above heat zone")
  assert_true(cfg.mid_cool_rate > 0 and cfg.mid_cool_rate < cfg.cool_rate, "mid cool rate must be positive and smaller than cool rate")
  assert_true(cfg.cull_mult > 0 and cfg.cull_mult <= cfg.bbox_mult, "cull_mult must be positive and <= bbox_mult")
+ assert_true(cfg.bottom_center_force > 0, "bottom_center_force must be positive")
+ assert_true(cfg.top_edge_force > 0, "top_edge_force must be positive")
+ assert_true(cfg.top_edge_force < cfg.bottom_center_force, "top_edge_force must be smaller than bottom_center_force")
 end)
 
 run_test("make_cluster uses flat schema and preserves temp=0", function()
@@ -500,4 +503,56 @@ run_test("contact hysteresis ignores near misses, fuses on contact, and holds wh
  local p2 = make_cluster(80, 110, 12, 0.5) -- dist = 32 < 1.55 * 24, bottom zone
  repel_pair(p1, p2)
  assert_true(p1.stick[p2] != nil and p1.stick[p2] > 0, "bottom-zone pair fuses within stick_merge_out")
+end)
+
+run_test("wall_horizontal_force pulls bottom blobs to center, pushes top blobs out, and is zero midair", function()
+ local center_x = (cfg.min_x + cfg.max_x) * 0.5
+ local mid_c = make_cluster(24, 64, 12, 0.5)
+ assert_eq(wall_horizontal_force(mid_c), 0, "midair cluster has no wall horizontal force")
+
+ local bot_y = cfg.max_y - 12
+ local bot_l = make_cluster(24, bot_y, 12, 0)
+ local bot_r = make_cluster(103, bot_y, 12, 0)
+ local bot_near = make_cluster(center_x - 6, bot_y, 12, 0)
+ local bot_mid = make_cluster(center_x, bot_y, 12, 0)
+ local fl = wall_horizontal_force(bot_l)
+ local fr = wall_horizontal_force(bot_r)
+ assert_near(fl, cfg.bottom_center_force, 0.0001, "bottom left pulls right at full force")
+ assert_near(fr, -cfg.bottom_center_force, 0.0001, "bottom right pulls left at full force")
+ assert_near(wall_horizontal_force(bot_near), cfg.bottom_center_force * 0.5, 0.0001, "bottom force tapers smoothly near center")
+ assert_eq(wall_horizontal_force(bot_mid), 0, "bottom center has zero force")
+
+ local top_y = cfg.min_y + 12
+ local top_l = make_cluster(50, top_y, 12, 1)
+ local top_r = make_cluster(77, top_y, 12, 1)
+ local top_mid = make_cluster(center_x, top_y, 12, 1)
+ local tl = wall_horizontal_force(top_l)
+ local tr = wall_horizontal_force(top_r)
+ assert_near(tl, -cfg.top_edge_force, 0.0001, "top left pushes left")
+ assert_near(tr, cfg.top_edge_force, 0.0001, "top right pushes right")
+ assert_eq(wall_horizontal_force(top_mid), 0, "top exact center has zero force")
+ assert_true(abs(tl) < abs(fl), "top outward force is smaller than bottom inward force")
+end)
+
+run_test("bottom contact drifts clusters inward and top contact spreads clusters outward", function()
+ local bot_l = make_cluster(24, cfg.max_y - 12, 12, 0, 0.25)
+ local bot_r = make_cluster(103, cfg.max_y - 12, 12, 0, 0.25)
+ for t = 1, 40 do
+  bot_l.temp = 0
+  bot_r.temp = 0
+  update_cluster(bot_l)
+  update_cluster(bot_r)
+ end
+ assert_true(bot_l.x > 24, "bottom left cluster drifts inward")
+ assert_true(bot_r.x < 103, "bottom right cluster drifts inward")
+
+ local top_l = make_cluster(50, cfg.min_y + 12, 12, 1, 0.25)
+ local top_r = make_cluster(77, cfg.min_y + 12, 12, 1, 0.25)
+ for t = 1, 40 do
+  top_l.temp = 1
+  top_r.temp = 1
+  update_cluster(top_l)
+  update_cluster(top_r)
+ end
+ assert_true((top_r.x - top_l.x) > (77 - 50), "top clusters spread outward")
 end)
