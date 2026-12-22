@@ -67,6 +67,7 @@ cfg = {
  stick_merge_in = 1.12,  -- (r1 + r2) multiplier where touching clusters begin fusing
  stick_merge_out = 1.55, -- (r1 + r2) multiplier where separated clusters reset to max
  stick_ramp_rate = 0.12, -- per-tick ramp from 0 -> 1 while fusing (~8 ticks)
+ stick_unmerge_rate = 0.08, -- per-tick ramp from 1 -> 0 when separating past stick_merge_out
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},

@@ -13,6 +13,7 @@ run_test("cfg defaults are sane", function()
  assert_true(cfg.sat_transfer_margin > 0 and cfg.sat_transfer_margin < 1, "sat_transfer_margin must be in (0, 1)")
  assert_true(cfg.sat_transfer_cd > 0, "sat_transfer_cd must be positive")
  assert_true(cfg.sat_orbit_lerp > 0 and cfg.sat_orbit_lerp <= 1, "sat_orbit_lerp must be in (0, 1]")
+ assert_true(cfg.stick_unmerge_rate > 0 and cfg.stick_unmerge_rate <= 1, "stick_unmerge_rate must be in (0, 1]")
 end)
 
 run_test("make_cluster uses flat schema and preserves temp=0", function()
@@ -499,8 +500,29 @@ run_test("contact hysteresis ignores near misses, fuses on contact, and holds wh
 
  d.x = 54 + 24 * cfg.stick_merge_out + 0.1 -- past stick_merge_out (avoid 16.16 rounding below threshold)
  repel_pair(c, d)
- assert_eq(c.stick[d], nil, "pair resets stick cleanly once detached")
- assert_eq(d.stick[c], nil, "partner stick resets cleanly")
+ assert_true(c.stick[d] != nil and c.stick[d] < 1 and c.stick[d] > 0, "pair ramps down gradually past stick_merge_out")
+ assert_near(c.stick[d], 1 - cfg.stick_unmerge_rate, 0.001, "first unmerge tick steps by stick_unmerge_rate")
+ assert_eq(c.stick[d], d.stick[c], "partner stick ramps symmetrically")
+
+ local mid_s = c.stick[d]
+ d.x = 54 + 32.4 -- re-enter inside stick_merge_out mid-unmerge
+ repel_pair(c, d)
+ assert_true(c.stick[d] > mid_s, "re-entering hysteresis band ramps stick back up")
+
+ -- Now detach cleanly all the way to nil
+ d.x = 54 + 24 * cfg.stick_merge_out + 0.1
+ local prev_s = c.stick[d]
+ local max_steps = ceil(1 / cfg.stick_unmerge_rate) + 1
+ for t = 1, max_steps do
+  repel_pair(c, d)
+  local cur_s = c.stick[d]
+  if cur_s == nil then break end
+  assert_true(cur_s < prev_s, "stick decreases monotonically while separating")
+  assert_eq(cur_s, d.stick[c], "partner stick matches during ramp-down")
+  prev_s = cur_s
+ end
+ assert_eq(c.stick[d], nil, "pair resets stick cleanly to nil once detached")
+ assert_eq(d.stick[c], nil, "partner stick resets cleanly to nil")
 
  local p1 = make_cluster(48, 110, 12, 0.5)
  local p2 = make_cluster(80, 110, 12, 0.5) -- dist = 32 < 1.55 * 24, bottom zone

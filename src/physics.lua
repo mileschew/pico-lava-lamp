@@ -117,16 +117,21 @@ function repel_params(a, b)
  return margin, strength
 end
 
-function update_pair_stick(a, b, dist, rate)
+function update_pair_stick(a, b, dist, rate, unmerge_rate)
  if a.stick == nil or b.stick == nil then return end
  rate = rate or cfg.stick_ramp_rate
+ unmerge_rate = unmerge_rate or cfg.stick_unmerge_rate
  local r_sum = a.r + b.r
  local s = a.stick[b] or 0
  local avg_y = (a.y + b.y) * 0.5
  if dist < r_sum * cfg.stick_merge_in or (avg_y >= cfg.heat_zone_y and dist < r_sum * cfg.stick_merge_out) then
   s = min(1, s + rate)
  elseif s > 0 then
-  s = dist >= r_sum * cfg.stick_merge_out and 0 or min(1, s + rate)
+  if dist >= r_sum * cfg.stick_merge_out then
+   s = max(0, s - unmerge_rate)
+  else
+   s = min(1, s + rate)
+  end
  end
  local v = s > 0 and s or nil
  a.stick[b] = v

@@ -183,3 +183,36 @@ run_test("fused pair interpolates bilinearly while unstuck pair keeps exact crea
  assert_eq(_count_grp_mismatches_tol(32, 32, 95, 71, g_sum, nil, 0.12), 0, "fused pair bilinear within tolerance")
  assert_true(_count_grp_mismatches(32, 32, 95, 71, g_sum) <= 35, "fused pair low bilinear mismatch count")
 end)
+
+run_test("un-fusing pair with trailing satellite ramps field smoothly without render mismatches", function()
+ local a = make_cluster(44, 60, 12, 0.5, 0, 1)
+ local b = make_cluster(82, 60, 12, 0.5, 0, 1) -- dist = 38 > 24 * 1.55 = 37.2
+ a.sats[1].x, a.sats[1].y, a.sats[1].r = 38, 60, 6
+ b.sats[1].x, b.sats[1].y, b.sats[1].r = 60, 60, 6
+ update_cluster_bbox(a)
+ update_cluster_bbox(b)
+ a.stick[b], b.stick[a] = 1, 1
+
+ local dist = safe_dist(b.x - a.x, b.y - a.y)
+ local f_start = eval_groups_field(54, 60, build_cluster_groups({a, b}), nil)
+ local prev_f = f_start
+ local checked_mid = false
+ local max_steps = ceil(1 / cfg.stick_unmerge_rate) + 1
+ for t = 1, max_steps do
+  update_pair_stick(a, b, dist)
+  local groups = build_cluster_groups({a, b})
+  local f = eval_groups_field(54, 60, groups, nil)
+  assert_true(f <= prev_f + 0.0005, "un-fusing field ramps down monotonically")
+  if not checked_mid and a.stick[b] != nil and a.stick[b] < 1 then
+   _render_rows(40, 79, groups)
+   assert_eq(_count_grp_mismatches(48, 48, 63, 71, groups), 0, "mid-unmerge overlap band renders exact 1x1")
+   assert_eq(_count_grp_mismatches_tol(40, 48, 71, 71, groups, nil, 0.12), 0, "mid-unmerge outer region within bilinear tolerance")
+   checked_mid = true
+  end
+  prev_f = f
+  if a.stick[b] == nil then break end
+ end
+ assert_true(checked_mid, "exercised intermediate unmerge render step")
+ assert_eq(a.stick[b], nil, "pair fully detaches at end of ramp")
+ assert_true(prev_f < f_start, "field strictly drops from fused to detached")
+end)
