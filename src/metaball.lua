@@ -1,6 +1,5 @@
 -- metaball: 16.16-safe field evaluation and coarse-to-fine budgeted renderer
 mb_row_y = 0
-mb_balls = nil
 mb_groups = nil
 mb_pool_cache = nil
 mb_pool_y0 = 128
@@ -51,53 +50,6 @@ function make_field_ball(x, y, rx, ry)
  }
 end
 
-local function _ball_raw(px, py, b)
- if b.w <= 0 or px < b.x0 or px > b.x1 or py < b.y0 or py > b.y1 then
-  return 0
- end
- local sx = (px - b.x) * b.kx
- local sy = (py - b.y) * b.ky
- local q = sx * sx + sy * sy
- if q >= 1 then return 0 end
- local t = 1 - q
- return t * t * t
-end
-
--- Evaluates a single ball's compact-support field contribution at (px, py).
-function ball_field(px, py, b)
- if b.w == nil then
-  b = make_field_ball(b.x, b.y, b.rx or b.r, b.ry or b.r)
- end
- return _ball_raw(px, py, b) * b.w
-end
-
--- Sums field contributions from all precomputed balls at (px, py).
-function eval_field(px, py, balls)
- local sum = 0
- for i = 1, #balls do
-  sum += ball_field(px, py, balls[i])
- end
- return sum
-end
-
-local function _mix_groups(grp, gv, k)
- local best = 0
- for i = 1, k do
-  local e = gv[i]
-  local st = grp[i].stick
-  if st != nil then
-   for j = 1, k do
-    if j != i then
-     local s = st[grp[j].cluster]
-     if s != nil then e += s * gv[j] end
-    end
-   end
-  end
-  if e > best then best = e end
- end
- return best
-end
-
 -- Flat precomputed-pair mixer for rare 3+ cluster mixed-stick blocks.
 local function _mix_blk(gv, ng)
  local ge2, pa, pb, ps = _ge2, _pa, _pb, _ps
@@ -112,58 +64,6 @@ local function _mix_blk(gv, ng)
   if ge2[i] > best then best = ge2[i] end
  end
  return best
-end
-
--- Evaluates cluster groups with intra-cluster sum and pairwise contact-hysteresis blending.
-function eval_groups_field(px, py, groups, pool_cache)
- local pval = (pool_cache != nil and pool_cache[py] != nil) and pool_cache[py][px] or 0
- local ag, av, k = {}, {}, 0
- for g = 1, #groups do
-  local grp = groups[g]
-  if grp.x0 <= grp.x1 and px >= grp.x0 and px <= grp.x1 and py >= grp.y0 and py <= grp.y1 then
-   local gsum = 0
-   local gballs = grp.balls
-   for i = 1, #gballs do
-    gsum += _ball_raw(px, py, gballs[i])
-   end
-   if gsum > 0 then
-    k += 1
-    ag[k] = grp
-    av[k] = gsum
-   end
-  end
- end
- return pval + _mix_groups(ag, av, k) * field_weight()
-end
-
--- Maps a scalar field value to background, outer rim, or inner core color.
-function field_color(val)
- if val >= cfg.t_core then
-  return cfg.wax_core_col
- elseif val >= cfg.t_rim then
-  return cfg.wax_rim_col
- else
-  return cfg.bg_col
- end
-end
-
--- Builds a flat list of precomputed field balls from clusters (with satellites) and base pool.
-function build_metaballs(cluster_list, pool_list)
- cluster_list = cluster_list or clusters
- pool_list = pool_list or cfg.base_pool
- local balls = {}
- for c in all(cluster_list) do
-  add(balls, make_field_ball(c.x, c.y, c.r, c.r))
-  if c.sats != nil then
-   for s in all(c.sats) do
-    add(balls, make_field_ball(s.x, s.y, s.r, s.r))
-   end
-  end
- end
- for p in all(pool_list) do
-  add(balls, make_field_ball(p.x, p.y, p.rx, p.ry))
- end
- return balls
 end
 
 -- Builds cluster groups pairing one combined influence bbox with parent + satellite balls.
@@ -238,36 +138,6 @@ function build_cluster_groups(cluster_list)
   i += 1
  end
  return groups
-end
-
--- Collects cluster groups whose combined influence bbox overlaps [x0, y0, x1, y1].
-function collect_groups_in_rect(groups, x0, y0, x1, y1)
- local out = {}
- for i = 1, #groups do
-  local g = groups[i]
-  if bbox_overlaps(g, x0, y0, x1, y1) then
-   add(out, g)
-  end
- end
- return out
-end
-
--- Returns true when a ball's influence bbox is non-empty and overlaps [x0, y0, x1, y1].
-function bbox_overlaps(b, x0, y0, x1, y1)
- return b.x0 <= b.x1 and b.y0 <= b.y1 and
-  b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0
-end
-
--- Collects active balls whose influence bbox overlaps [x0, y0, x1, y1].
-function collect_balls_in_rect(balls, x0, y0, x1, y1)
- local out = {}
- for i = 1, #balls do
-  local b = balls[i]
-  if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
-   add(out, b)
-  end
- end
- return out
 end
 
 -- Guards solid-core fast-fills so rectfill never bridges a max() crease between different clusters.
@@ -429,11 +299,11 @@ end
 -- Precomputes static compact-support base-pool field values from pool_y0 to bottom.
 function build_pool_cache(pool_list)
  pool_list = pool_list or cfg.base_pool
- local pool_balls = build_metaballs({}, pool_list)
  local bx, by, kx, ky, sy2 = {}, {}, {}, {}, {}
  local n = 0
  local min_y0 = cfg.screen_h
- for b in all(pool_balls) do
+ for p in all(pool_list) do
+  local b = make_field_ball(p.x, p.y, p.rx, p.ry)
   if b.w > 0 then
    n += 1
    bx[n] = b.x
@@ -516,27 +386,27 @@ local function _render_block_8x8(x0, y0, x1, y1)
 
  _render_quadrant(
   x0, y0, x_mid, y_mid, c00, cm0, c0m, cmm,
-  _is_same_solid(w00, wm0, w0m, wmm, m00, mm0, m0m, mmm, _tsol4),
+  _use_grp and _is_same_solid(w00, wm0, w0m, wmm, m00, mm0, m0m, mmm, _tsol4),
   inv_lx, inv_ty
  )
  if xm <= x1 and x_mid < x1 then
   _render_quadrant(
    xm, y0, x1, y_mid, cm0, c10, cmm, c1m,
-   _is_same_solid(wm0, w10, wmm, w1m, mm0, m10, mmm, m1m, _tsol4),
+   _use_grp and _is_same_solid(wm0, w10, wmm, w1m, mm0, m10, mmm, m1m, _tsol4),
    inv_rx, inv_ty
   )
  end
  if ym <= y1 and y_mid < y1 then
   _render_quadrant(
    x0, ym, x_mid, y1, c0m, cmm, c01, cm1,
-   _is_same_solid(w0m, wmm, w01, wm1, m0m, mmm, m01, mm1, _tsol4),
+   _use_grp and _is_same_solid(w0m, wmm, w01, wm1, m0m, mmm, m01, mm1, _tsol4),
    inv_lx, inv_by
   )
  end
  if xm <= x1 and ym <= y1 and x_mid < x1 and y_mid < y1 then
   _render_quadrant(
    xm, ym, x1, y1, cmm, c1m, cm1, c11,
-   _is_same_solid(wmm, w1m, wm1, w11, mmm, m1m, mm1, m11, _tsol4),
+   _use_grp and _is_same_solid(wmm, w1m, wm1, w11, mmm, m1m, mm1, m11, _tsol4),
    inv_rx, inv_by
   )
  end
@@ -573,33 +443,23 @@ function bake_pool_buffer(pool_cache, vis_y0)
  mb_pool_baked = true
 end
 
--- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups or flat balls.
-function render_metaball_row(y0, y1, items, pool_cache, pool_baked)
+-- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups.
+function render_metaball_row(y0, y1, groups, pool_cache, pool_baked)
  local need_pool = not pool_baked and pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
- local is_groups = #items > 0 and items[1].balls != nil
- local row_items = {}
+ local row_groups = {}
 
- if is_groups then
-  for i = 1, #items do
-   local g = items[i]
-   if g.x0 <= g.x1 and g.y0 <= y1 and g.y1 >= y0 then
-    add(row_items, g)
-   end
-  end
- else
-  for i = 1, #items do
-   local b = items[i]
-   if b.w > 0 and b.y0 <= y1 and b.y1 >= y0 then
-    add(row_items, b)
-   end
+ for i = 1, #groups do
+  local g = groups[i]
+  if g.x0 <= g.x1 and g.y0 <= y1 and g.y1 >= y0 then
+   add(row_groups, g)
   end
  end
 
- if #row_items == 0 and not need_pool then return end
+ if #row_groups == 0 and not need_pool then return end
 
  local bs = cfg.block_size
  local w = cfg.screen_w - 1
- local rn = #row_items
+ local rn = #row_groups
  local bx, by, kx, ky, gs, ge = _bx, _by, _kx, _ky, _gs, _ge
  _tskip = cfg.t_skip
  _tskip4 = cfg.t_skip_4
@@ -617,39 +477,26 @@ function render_metaball_row(y0, y1, items, pool_cache, pool_baked)
   local n = 0
   local ng = 0
 
-  if is_groups then
-   for i = 1, rn do
-    local g = row_items[i]
-    if g.x0 <= x1 and g.x1 >= x0 then
-     local gballs = g.balls
-     local s_idx = n + 1
-     for j = 1, #gballs do
-      local b = gballs[j]
-      if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
-       n += 1
-       bx[n] = b.x
-       by[n] = b.y
-       kx[n] = b.kx
-       ky[n] = b.ky
-      end
-     end
-     if n >= s_idx then
-      ng += 1
-      gs[ng] = s_idx
-      ge[ng] = n
-      _grp[ng] = g
+  for i = 1, rn do
+   local g = row_groups[i]
+   if g.x0 <= x1 and g.x1 >= x0 then
+    local gballs = g.balls
+    local s_idx = n + 1
+    for j = 1, #gballs do
+     local b = gballs[j]
+     if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
+      n += 1
+      bx[n] = b.x
+      by[n] = b.y
+      kx[n] = b.kx
+      ky[n] = b.ky
      end
     end
-   end
-  else
-   for i = 1, rn do
-    local b = row_items[i]
-    if b.x0 <= x1 and b.x1 >= x0 then
-     n += 1
-     bx[n] = b.x
-     by[n] = b.y
-     kx[n] = b.kx
-     ky[n] = b.ky
+    if n >= s_idx then
+     ng += 1
+     gs[ng] = s_idx
+     ge[ng] = n
+     _grp[ng] = g
     end
    end
   end
@@ -657,7 +504,7 @@ function render_metaball_row(y0, y1, items, pool_cache, pool_baked)
   if n > 0 or need_pool then
    _n = n
    _ng = ng
-   if not is_groups or ng <= 1 then
+   if ng <= 1 then
     _use_grp = false
    else
     local all_one, all_zero, last_s, pm = true, true, 0, 0
@@ -683,16 +530,6 @@ function render_metaball_row(y0, y1, items, pool_cache, pool_baked)
    end
    _render_block_8x8(x0, y0, x1, y1)
   end
- end
-end
-
--- Renders the full 128x128 metaball field using 8x8 -> 1x1 coarse-to-fine blocks.
-function draw_metaballs(balls)
- balls = balls or build_metaballs(clusters, cfg.base_pool)
- local bs = cfg.block_size
- local h = cfg.screen_h - 1
- for y0 = 0, h, bs do
-  render_metaball_row(y0, min(y0 + bs - 1, h), balls, nil)
  end
 end
 

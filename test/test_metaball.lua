@@ -1,36 +1,5 @@
 -- test_metaball: unit tests for scaled metaball math, pool, and coarse renderer
 
-local function _count_mismatches(x0, y0, x1, y1, balls)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if pget(px, py) != field_color(eval_field(px, py, balls)) then m += 1 end
-  end
- end
- return m
-end
-
-local function _col_matches_tol(col, val, eps)
- if col == cfg.bg_col then
-  return val < cfg.t_rim + eps
- elseif col == cfg.wax_rim_col then
-  return val >= cfg.t_rim - eps and val < cfg.t_core + eps
- elseif col == cfg.wax_core_col then
-  return val >= cfg.t_core - eps
- end
- return false
-end
-
-local function _count_mismatches_tol(x0, y0, x1, y1, balls, eps)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if not _col_matches_tol(pget(px, py), eval_field(px, py, balls), eps) then m += 1 end
-  end
- end
- return m
-end
-
 run_test("make_field_ball handles circles, ellipses, and non-positive radii", function()
  local c = make_field_ball(64, 64, 12)
  assert_eq(c.rx, 12)
@@ -127,33 +96,22 @@ run_test("bottom wax pool spans bottom without gaps and supports neck pinch-off"
   assert_true(eval_field(x, 126, pool_only) >= cfg.t_core, "pool solid core at bottom x=" .. x)
  end
 
- assert_true(eval_field(64, 113, pool_only) < cfg.t_rim, "pool alone below rim at neck y=113")
+ assert_true(eval_field(64, 109, pool_only) < cfg.t_rim, "pool alone below rim at neck y=109")
 
  local resting = build_metaballs({make_cluster(64, cfg.max_y - 12, 12, 0.2)}, cfg.base_pool)
  assert_true(eval_field(64, 119, resting) >= cfg.t_core, "resting cluster merges into pool")
 
- local rising = build_metaballs({make_cluster(64, 100, 12, 0.8)}, cfg.base_pool)
- assert_true(eval_field(64, 113, rising) >= cfg.t_rim, "rising cluster stretches connected neck")
+ local rising = build_metaballs({make_cluster(64, 96, 12, 0.8)}, cfg.base_pool)
+ assert_true(eval_field(64, 109, rising) >= cfg.t_rim, "rising cluster stretches connected neck")
 
  local detached = build_metaballs({make_cluster(64, 64, 12, 0.8)}, cfg.base_pool)
  assert_true(eval_field(64, 96, detached) < cfg.t_rim, "detached cluster pinches off cleanly")
 end)
 
-run_test("build_metaballs combines clusters, satellites, and base_pool", function()
- init_physics()
- local total_sats = 0
- for c in all(clusters) do
-  total_sats += #c.sats
- end
- assert_true(total_sats >= #clusters * 2, "at least 2 satellites per cluster")
- local balls = build_metaballs()
- assert_eq(#balls, #clusters + total_sats + #cfg.base_pool)
-end)
-
-run_test("draw_metaballs renders core, rim, pool, and background", function()
+run_test("render_balls renders core, rim, pool, and background", function()
  local balls = build_metaballs({make_cluster(64, 50, 12, 0.5)}, cfg.base_pool)
  cls(cfg.bg_col)
- draw_metaballs(balls)
+ render_balls(balls)
 
  assert_eq(pget(64, 50), cfg.wax_core_col, "cluster center is core color")
  assert_eq(pget(64, 126), cfg.wax_core_col, "bottom pool is core color")
@@ -172,7 +130,7 @@ end)
 run_test("8x8 to 1x1 renderer matches exact eval_field at every pixel in 32x32 region", function()
  local balls = {make_field_ball(64, 56, 12)}
  cls(cfg.bg_col)
- draw_metaballs(balls)
+ render_balls(balls)
 
  assert_eq(_count_mismatches_tol(48, 40, 79, 71, balls, 0.12), 0, "32x32 region within bilinear tolerance")
  assert_true(_count_mismatches(48, 40, 79, 71, balls) <= 25, "32x32 region has low bilinear mismatch count")
@@ -181,7 +139,7 @@ end)
 run_test("8x8 solid core fast-fill and empty block skip behave accurately", function()
  local big = {make_field_ball(60, 60, 26)}
  cls(cfg.bg_col)
- draw_metaballs(big)
+ render_balls(big)
 
  for py = 56, 63 do
   for px = 56, 63 do
@@ -205,31 +163,6 @@ run_test("make_field_ball computes influence bbox and empty box for invalid radi
 
  local z = make_field_ball(10, 10, 0, 10)
  assert_true(z.x0 > z.x1 and z.y0 > z.y1, "zero-radius ball has empty bbox")
-end)
-
-run_test("bbox_overlaps handles overlapping, touching, disjoint, and empty boxes", function()
- local b = make_field_ball(50, 50, 10)
- assert_true(bbox_overlaps(b, 45, 45, 55, 55), "interior overlap")
- assert_true(bbox_overlaps(b, b.x1, b.y1, b.x1 + 8, b.y1 + 8), "touching corner overlaps")
- assert_true(not bbox_overlaps(b, b.x1 + 1, 0, b.x1 + 8, 127), "disjoint to the right")
- assert_true(not bbox_overlaps(b, 0, b.y1 + 1, 127, b.y1 + 8), "disjoint below")
-
- local z = make_field_ball(50, 50, 0)
- assert_true(not bbox_overlaps(z, 0, 0, 127, 127), "empty bbox never overlaps")
-end)
-
-run_test("collect_balls_in_rect keeps overlapping balls and skips distant ones", function()
- local near = make_field_ball(20, 20, 8)
- local far = make_field_ball(110, 110, 8)
- local zero = make_field_ball(20, 20, 0)
- local list = {near, far, zero}
-
- local hit = collect_balls_in_rect(list, 0, 0, 31, 31)
- assert_eq(#hit, 1)
- assert_eq(hit[1].x, 20)
-
- local empty = collect_balls_in_rect(list, 60, 60, 70, 70)
- assert_eq(#empty, 0)
 end)
 
 run_test("init_metaball populates display buffer and restores draw page", function()
@@ -274,7 +207,7 @@ end)
 run_test("merging clusters render continuous bridge and smooth 1px curves", function()
  local balls = {make_field_ball(50, 56, 12), make_field_ball(76, 56, 12)}
  cls(cfg.bg_col)
- draw_metaballs(balls)
+ render_balls(balls)
 
  for px = 50, 76 do
   assert_true(pget(px, 56) != cfg.bg_col, "bridge continuous at x=" .. px)
@@ -310,7 +243,7 @@ end)
 run_test("separated clusters split cleanly with background between them", function()
  local balls = {make_field_ball(34, 56, 12), make_field_ball(94, 56, 12)}
  cls(cfg.bg_col)
- draw_metaballs(balls)
+ render_balls(balls)
 
  assert_eq(pget(64, 56), cfg.bg_col, "midpoint cleanly separated")
  assert_eq(pget(34, 56), cfg.wax_core_col, "left blob core solid")

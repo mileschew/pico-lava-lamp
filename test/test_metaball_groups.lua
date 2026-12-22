@@ -7,37 +7,6 @@ local function _render_rows(y0, y1, g)
  end
 end
 
-local function _count_grp_mismatches(x0, y0, x1, y1, g, pc)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if pget(px, py) != field_color(eval_groups_field(px, py, g, pc)) then m += 1 end
-  end
- end
- return m
-end
-
-local function _col_matches_tol(col, val, eps)
- if col == cfg.bg_col then
-  return val < cfg.t_rim + eps
- elseif col == cfg.wax_rim_col then
-  return val >= cfg.t_rim - eps and val < cfg.t_core + eps
- elseif col == cfg.wax_core_col then
-  return val >= cfg.t_core - eps
- end
- return false
-end
-
-local function _count_grp_mismatches_tol(x0, y0, x1, y1, g, pc, eps)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if not _col_matches_tol(pget(px, py), eval_groups_field(px, py, g, pc), eps) then m += 1 end
-  end
- end
- return m
-end
-
 run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_groups_field", function()
  init_physics()
  init_metaball()
@@ -47,7 +16,7 @@ run_test("full 128x128 6-ball banded render has zero mismatches vs exact eval_gr
  assert_true(_count_grp_mismatches(0, 0, 127, 127, mb_groups, mb_pool_cache) <= 250, "full screen has low bilinear mismatch count")
 end)
 
-run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", function()
+run_test("build_cluster_groups computes combined bbox across parent and satellites", function()
  local c = make_cluster(40, 50, 10, 0.5, 0, 2)
  c.sats[1].x = 68
  c.sats[1].y = 50
@@ -62,11 +31,9 @@ run_test("build_cluster_groups and collect_groups_in_rect use combined bbox", fu
  assert_eq(g.y1, c.bbox.y1)
  assert_eq(#g.balls, 3)
 
- local sat_only = collect_groups_in_rect(groups, 72, 48, 79, 55)
- assert_eq(#sat_only, 1, "rect overlapping only satellite collects cluster group")
-
- local distant = collect_groups_in_rect(groups, 110, 110, 127, 127)
- assert_eq(#distant, 0, "distant rect excludes cluster group")
+ _render_rows(0, 127, groups)
+ assert_true(pget(68, 50) != cfg.bg_col, "distant satellite renders wax via combined bbox")
+ assert_eq(pget(115, 115), cfg.bg_col, "distant pixel stays background")
 end)
 
 run_test("rising cluster with satellites renders non-circular asymmetric contour", function()
@@ -79,7 +46,7 @@ run_test("rising cluster with satellites renders non-circular asymmetric contour
  local cy = flr(c.y + 0.5)
  local bare_balls = {make_field_ball(c.x, c.y, c.r, c.r)}
  cls(cfg.bg_col)
- draw_metaballs(bare_balls)
+ render_balls(bare_balls)
  local bare_below = 0
  for py = cy + 1, 127 do
   for px = 32, 95 do
@@ -89,7 +56,7 @@ run_test("rising cluster with satellites renders non-circular asymmetric contour
 
  local organic_balls = build_metaballs({c}, {})
  cls(cfg.bg_col)
- draw_metaballs(organic_balls)
+ render_balls(organic_balls)
  local org_above = 0
  local org_below = 0
  for py = 0, cy - 1 do

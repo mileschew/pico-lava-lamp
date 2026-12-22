@@ -1,36 +1,5 @@
 -- test_metaball_opt: unit tests for baked pool buffer, bilinear 4x4, and CPU-budgeted stepping
 
-local function _count_mismatches(x0, y0, x1, y1, balls)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if pget(px, py) != field_color(eval_field(px, py, balls)) then m += 1 end
-  end
- end
- return m
-end
-
-local function _col_matches_tol(col, val, eps)
- if col == cfg.bg_col then
-  return val < cfg.t_rim + eps
- elseif col == cfg.wax_rim_col then
-  return val >= cfg.t_rim - eps and val < cfg.t_core + eps
- elseif col == cfg.wax_core_col then
-  return val >= cfg.t_core - eps
- end
- return false
-end
-
-local function _count_mismatches_tol(x0, y0, x1, y1, balls, eps)
- local m = 0
- for py = y0, y1 do
-  for px = x0, x1 do
-   if not _col_matches_tol(pget(px, py), eval_field(px, py, balls), eps) then m += 1 end
-  end
- end
- return m
-end
-
 run_test("baked static pool buffer renders exact pool and skips untouched rows", function()
  clusters = {}
  init_metaball()
@@ -81,7 +50,7 @@ run_test("small satellite renders with zero mismatches at 8x8 edge-poking offset
  for pos in all(cases) do
   local balls = {make_field_ball(pos[1], pos[2], cfg.sat_r_min)}
   cls(cfg.bg_col)
-  draw_metaballs(balls)
+  render_balls(balls)
   assert_eq(_count_mismatches_tol(24, 20, 47, 47, balls, 0.55), 0, "sat_r_min within bilinear tolerance at (" .. pos[1] .. "," .. pos[2] .. ")")
   assert_true(_count_mismatches(24, 20, 47, 47, balls) <= 20, "sat_r_min low bilinear mismatch count at (" .. pos[1] .. "," .. pos[2] .. ")")
  end
@@ -90,7 +59,7 @@ end)
 run_test("bilinear quadrant corners match exact field across dx=4 and dx=3 spans", function()
  local balls = {make_field_ball(62, 54, 12)}
  cls(cfg.bg_col)
- draw_metaballs(balls)
+ render_balls(balls)
  local offs = {0, 4, 7}
  local bad = 0
  for y0 = 40, 64, 8 do

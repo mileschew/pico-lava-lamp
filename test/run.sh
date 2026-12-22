@@ -44,7 +44,10 @@ run_suite() {
     echo "#include src/config.lua"
     echo "#include src/physics.lua"
     case "$tf" in
-      *metaball*) echo "#include src/metaball.lua" ;;
+      *metaball*)
+        echo "#include src/metaball.lua"
+        echo "#include test/metaball_helpers.lua"
+        ;;
     esac
     echo "#include src/debug.lua"
     echo "#include test/test_harness.lua"
