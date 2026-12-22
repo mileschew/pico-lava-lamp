@@ -100,6 +100,11 @@ cfg = {
  sat_squish_x = 0.55,
  sat_squish_y = 0.65,
  sat_squish_min_x = 0.45,
+ sat_min_count = 1,          -- minimum satellites retained by a donor cluster
+ sat_max_count = 5,          -- maximum satellites allowed on a receiver cluster
+ sat_transfer_margin = 0.85, -- dist_dst < dist_src * margin required to transfer
+ sat_transfer_cd = 60,       -- cooldown ticks after transfer (~2s at 30fps)
+ sat_orbit_lerp = 0.08,      -- per-tick lerp rate of orbit_r toward target_orbit_r
 
  -- debug
  debug_default = true

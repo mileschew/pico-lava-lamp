@@ -50,6 +50,9 @@ function make_satellite(c, idx, count)
   k = k,
   ang = ang,
   orbit_r = orbit_r,
+  o_scale = o_scale,
+  target_orbit_r = orbit_r,
+  transfer_cd = 0,
   orbit_speed = o_speed,
   splay_dir = (idx % 2 == 1) and 1 or -1
  }
@@ -246,6 +249,17 @@ function update_satellite(c, s, wall_press)
  if wall_press == nil then
   wall_press = cluster_wall_press(c)
  end
+ if s.transfer_cd != nil and s.transfer_cd > 0 then
+  s.transfer_cd -= 1
+ end
+ if s.target_orbit_r != nil and s.orbit_r != s.target_orbit_r then
+  local diff = s.target_orbit_r - s.orbit_r
+  if abs(diff) <= 0.05 then
+   s.orbit_r = s.target_orbit_r
+  else
+   s.orbit_r += diff * cfg.sat_orbit_lerp
+  end
+ end
  s.ang = (s.ang + s.orbit_speed) % 1
  local ca = cos(s.ang)
  local sa = sin(s.ang)
@@ -268,6 +282,27 @@ function update_cluster_satellites(c)
  for s in all(c.sats) do
   update_satellite(c, s, wp)
  end
+end
+
+function transfer_satellite(src, dst, sat)
+ if src == nil or dst == nil or sat == nil or src == dst then return false end
+ if src.sats == nil or dst.sats == nil then return false end
+ if not del(src.sats, sat) then return false end
+ add(dst.sats, sat)
+ local dx = sat.x - dst.x
+ local dy = sat.y - dst.y
+ if abs(dx) >= 0.01 or abs(dy) >= 0.01 then
+  sat.ang = atan2(dx, dy)
+ end
+ if abs(dx) >= 0.01 then
+  sat.splay_dir = dx >= 0 and 1 or -1
+ end
+ local o_scale = sat.o_scale or cfg.sat_orbit_scales[1]
+ sat.target_orbit_r = dst.r * o_scale
+ sat.transfer_cd = cfg.sat_transfer_cd
+ update_cluster_bbox(src)
+ update_cluster_bbox(dst)
+ return true
 end
 
 function update_cluster(c)

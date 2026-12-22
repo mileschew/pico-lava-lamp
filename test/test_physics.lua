@@ -9,6 +9,10 @@ run_test("cfg defaults are sane", function()
  assert_true(cfg.bottom_center_force > 0, "bottom_center_force must be positive")
  assert_true(cfg.top_edge_force > 0, "top_edge_force must be positive")
  assert_true(cfg.top_edge_force < cfg.bottom_center_force, "top_edge_force must be smaller than bottom_center_force")
+ assert_true(cfg.sat_min_count >= 1 and cfg.sat_max_count > cfg.sat_min_count, "sat min/max counts must be valid")
+ assert_true(cfg.sat_transfer_margin > 0 and cfg.sat_transfer_margin < 1, "sat_transfer_margin must be in (0, 1)")
+ assert_true(cfg.sat_transfer_cd > 0, "sat_transfer_cd must be positive")
+ assert_true(cfg.sat_orbit_lerp > 0 and cfg.sat_orbit_lerp <= 1, "sat_orbit_lerp must be in (0, 1]")
 end)
 
 run_test("make_cluster uses flat schema and preserves temp=0", function()
@@ -554,4 +558,64 @@ run_test("bottom contact drifts clusters inward and top contact spreads clusters
   update_cluster(top_r)
  end
  assert_true((top_r.x - top_l.x) > (77 - 50), "top clusters spread outward")
+end)
+
+run_test("transfer_satellite moves ownership, re-anchors angle across all quadrants, and updates bboxes", function()
+ local src = make_cluster(40, 64, 20, 0.5, 0, 2)
+ local dst = make_cluster(70, 64, 10, 0.5, 0, 2)
+ local sat = src.sats[1]
+
+ assert_true(not transfer_satellite(src, src, sat), "cannot transfer to same cluster")
+ assert_true(not transfer_satellite(src, dst, dst.sats[1]), "cannot transfer sat not in src")
+ assert_eq(#src.sats, 2, "src count unchanged on invalid transfer")
+ assert_eq(#dst.sats, 2, "dst count unchanged on invalid transfer")
+
+ local offsets = {
+  {10, 0},
+  {0, -10},
+  {-10, 0},
+  {0, 10},
+  {6, -8}
+ }
+ local a, b = src, dst
+ for off in all(offsets) do
+  local dx, dy = off[1], off[2]
+  sat.x = b.x + dx
+  sat.y = b.y + dy
+  local prev_a, prev_b = #a.sats, #b.sats
+  assert_true(transfer_satellite(a, b, sat), "valid transfer succeeds")
+  assert_eq(#a.sats, prev_a - 1, "src count decremented")
+  assert_eq(#b.sats, prev_b + 1, "dst count incremented")
+  local d = safe_dist(dx, dy)
+  assert_near(cos(sat.ang), dx / d, 0.02, "re-anchored cos(ang) aligns with dx")
+  assert_near(sin(sat.ang), dy / d, 0.02, "re-anchored sin(ang) aligns with dy")
+  assert_near(sat.target_orbit_r, b.r * sat.o_scale, 0.001, "target_orbit_r scales to dst.r")
+  assert_eq(sat.transfer_cd, cfg.sat_transfer_cd, "transfer_cd initialized")
+  local m = min(cfg.cull_mult or cfg.bbox_mult, cfg.bbox_mult)
+  local sr = sat.r * m
+  assert_true(b.bbox.x0 <= flr(sat.x - sr) and b.bbox.x1 >= ceil(sat.x + sr), "dst bbox x encloses transferred sat")
+  assert_true(b.bbox.y0 <= flr(sat.y - sr) and b.bbox.y1 >= ceil(sat.y + sr), "dst bbox y encloses transferred sat")
+  a, b = b, a
+ end
+end)
+
+run_test("update_satellite lerps orbit_r to target_orbit_r and decays transfer_cd to zero", function()
+ local src = make_cluster(40, 64, 20, 0.5, 0, 2)
+ local dst = make_cluster(70, 64, 10, 0.5, 0, 2)
+ local sat = src.sats[1]
+ local start_orbit_r = sat.orbit_r
+ assert_true(transfer_satellite(src, dst, sat), "transfer succeeds")
+ assert_true(sat.orbit_r > sat.target_orbit_r, "orbit_r starts larger than smaller dst target")
+
+ update_satellite(dst, sat, 0)
+ assert_true(sat.orbit_r < start_orbit_r, "orbit_r moved toward target_orbit_r")
+ assert_true(sat.orbit_r > sat.target_orbit_r, "orbit_r lerps gradually instead of snapping")
+ assert_eq(sat.transfer_cd, cfg.sat_transfer_cd - 1, "transfer_cd decrements each tick")
+
+ local ticks = max(120, cfg.sat_transfer_cd + 10)
+ for t = 1, ticks do
+  update_satellite(dst, sat, 0)
+ end
+ assert_eq(sat.orbit_r, sat.target_orbit_r, "orbit_r converges to target_orbit_r")
+ assert_eq(sat.transfer_cd, 0, "transfer_cd clamps at zero")
 end)
