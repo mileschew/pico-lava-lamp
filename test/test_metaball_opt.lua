@@ -92,9 +92,10 @@ run_test("budgeted stepping publishes tear-free after full multi-step pass", fun
  local zero_cpu = function() return 0 end
  local expected_y = {32, 64, 96, 0}
  for step = 1, 4 do
-  local rows, pub = draw_metaballs_budgeted(4, zero_cpu)
-  assert_eq(rows, 4, "step " .. step .. " advances 4 rows")
-  assert_eq(mb_row_y, expected_y[step], "cursor position after step " .. step)
+  local blocks, pub = draw_metaballs_budgeted(64, zero_cpu)
+  assert_eq(blocks, 64, "step " .. step .. " advances 64 blocks")
+  assert_eq(mb_row_y, expected_y[step], "row cursor position after step " .. step)
+  assert_eq(mb_col_x, 0, "col cursor resets to 0 after step " .. step)
   assert_eq(peek(0x5f55), 0x60, "draw page restored after step " .. step)
   if step < 4 then
    assert_eq(pub, false, "not published before pass wraps")
@@ -108,17 +109,18 @@ run_test("budgeted stepping publishes tear-free after full multi-step pass", fun
  end
 end)
 
-run_test("budgeted stepping guarantees one row forward progress when over budget", function()
+run_test("budgeted stepping guarantees one block forward progress when over budget", function()
  clusters = {make_cluster(64, 48, 12, 0.5)}
  init_metaball()
- local rows, pub = draw_metaballs_budgeted(nil, function() return 1.0 end)
- assert_eq(rows, 1, "at least one row renders even when over budget")
- assert_eq(mb_row_y, cfg.block_size, "cursor advances by one block row")
- assert_eq(pub, false, "pass incomplete after single row")
+ local blocks, pub = draw_metaballs_budgeted(nil, function() return 1.0 end)
+ assert_eq(blocks, 1, "at least one block renders even when over budget")
+ assert_eq(mb_col_x, cfg.block_size, "col cursor advances by one block")
+ assert_eq(mb_row_y, 0, "row cursor stays on row 0")
+ assert_eq(pub, false, "pass incomplete after single block")
  assert_eq(peek(0x5f55), 0x60, "draw page restored")
 end)
 
-run_test("budgeted stepping cuts off at budget and preserves pass-start snapshot", function()
+run_test("budgeted stepping cuts off at budget mid-row and preserves pass-start snapshot", function()
  clusters = {make_cluster(32, 48, 12, 0.5)}
  init_metaball()
  _move_cluster(clusters[1], 64, 48)
@@ -127,17 +129,36 @@ run_test("budgeted stepping cuts off at budget and preserves pass-start snapshot
   calls += 1
   return calls < 3 and 0.2 or 0.9
  end
- local rows, pub = draw_metaballs_budgeted(nil, budget_fn)
- assert_eq(rows, 3, "stops after 3 rows when budget exceeded")
- assert_eq(mb_row_y, 3 * cfg.block_size, "cursor pauses at row 3")
+ local blocks, pub = draw_metaballs_budgeted(nil, budget_fn)
+ assert_eq(blocks, 3, "stops after 3 blocks when budget exceeded")
+ assert_eq(mb_col_x, 3 * cfg.block_size, "col cursor pauses at block 3")
+ assert_eq(mb_row_y, 0, "row cursor stays at row 0")
  assert_eq(pub, false, "pass not published yet")
 
  local snap = mb_groups
  _move_cluster(clusters[1], 104, 48)
- rows, pub = draw_metaballs_budgeted(nil, function() return 0 end)
+ blocks, pub = draw_metaballs_budgeted(nil, function() return 0 end)
  assert_true(mb_groups == snap, "pass keeps snapshot from pass start")
- assert_eq(pub, true, "remaining rows publish cleanly")
- assert_eq(mb_row_y, 0, "cursor wraps back to 0")
+ assert_eq(blocks, 253, "finishes remaining 253 blocks")
+ assert_eq(pub, true, "remaining blocks publish cleanly")
+ assert_eq(mb_row_y, 0, "row cursor wraps back to 0")
+ assert_eq(mb_col_x, 0, "col cursor wraps back to 0")
  assert_eq(pget(64, 48), cfg.wax_core_col, "published pass uses pass-start snapshot position")
  assert_eq(pget(104, 48), cfg.bg_col, "mid-pass mutation deferred to next pass")
+end)
+
+run_test("budgeted stepping resumes mid-row across active cluster without clearing prior blocks", function()
+ clusters = {make_cluster(64, 48, 12, 0.5)}
+ init_metaball()
+ local blocks, pub = draw_metaballs_budgeted(104, function() return 0 end)
+ assert_eq(blocks, 104, "advances 6 full rows plus 8 blocks")
+ assert_eq(mb_row_y, 48, "pauses on row y=48")
+ assert_eq(mb_col_x, 64, "pauses at x=64 splitting cluster")
+ assert_eq(pub, false, "not published mid-row")
+
+ blocks, pub = draw_metaballs_budgeted(nil, function() return 0 end)
+ assert_eq(blocks, 152, "finishes remaining 152 blocks")
+ assert_eq(pub, true, "publishes cleanly on wrap")
+ assert_eq(pget(58, 50), cfg.wax_core_col, "left half of split row preserved on resume")
+ assert_eq(pget(70, 50), cfg.wax_core_col, "right half of split row rendered on resume")
 end)

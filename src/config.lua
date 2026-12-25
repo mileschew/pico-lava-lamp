@@ -51,7 +51,7 @@ cfg = {
 
  -- metaball rendering (phases 2-3)
  block_size = 8,        -- 8x8 coarse-to-fine block size
- cpu_budget = 0.7,     -- per-frame stat(1) budget for metaball row stepping
+ cpu_budget = 0.6,     -- per-frame stat(1) budget for metaball block stepping
  backbuffer_addr = 0x0000,
  display_buf_addr = 0x8000,
  pool_buf_addr = 0xa000,

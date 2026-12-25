@@ -1,6 +1,9 @@
 -- metaball: 16.16-safe field evaluation and coarse-to-fine budgeted renderer
 mb_row_y = 0
+mb_col_x = 0
 mb_groups = nil
+mb_row_groups = nil
+mb_row_need_pool = false
 mb_pool_cache = nil
 mb_pool_y0 = 128
 mb_pool_baked = false
@@ -443,24 +446,8 @@ function bake_pool_buffer(pool_cache, vis_y0)
  mb_pool_baked = true
 end
 
--- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups.
-function render_metaball_row(y0, y1, groups, pool_cache, pool_baked)
- local need_pool = not pool_baked and pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
- local row_groups = {}
-
- for i = 1, #groups do
-  local g = groups[i]
-  if g.x0 <= g.x1 and g.y0 <= y1 and g.y1 >= y0 then
-   add(row_groups, g)
-  end
- end
-
- if #row_groups == 0 and not need_pool then return end
-
- local bs = cfg.block_size
- local w = cfg.screen_w - 1
- local rn = #row_groups
- local bx, by, kx, ky, gs, ge = _bx, _by, _kx, _ky, _gs, _ge
+-- Loads rendering threshold, color, weight, and pool-cache upvalues for block stepping.
+local function _init_render_consts(pool_cache)
  _tskip = cfg.t_skip
  _tskip4 = cfg.t_skip_4
  _trim = cfg.t_rim
@@ -471,125 +458,172 @@ function render_metaball_row(y0, y1, groups, pool_cache, pool_baked)
  _corec = cfg.wax_core_col
  _fw = field_weight()
  _pc = pool_cache
+end
+
+-- Collects cluster groups whose bounding boxes overlap the horizontal strip [y0, y1].
+local function _collect_row_groups(y0, y1, groups)
+ local row_groups = {}
+ for i = 1, #groups do
+  local g = groups[i]
+  if g.x0 <= g.x1 and g.y0 <= y1 and g.y1 >= y0 then
+   add(row_groups, g)
+  end
+ end
+ return row_groups
+end
+
+-- Renders one 8x8 block [x0, x1] x [y0, y1] using pre-filtered row groups.
+local function _render_metaball_block(x0, y0, x1, y1, row_groups, need_pool)
+ local bx, by, kx, ky, gs, ge = _bx, _by, _kx, _ky, _gs, _ge
+ local rn = #row_groups
+ local n = 0
+ local ng = 0
+
+ for i = 1, rn do
+  local g = row_groups[i]
+  if g.x0 <= x1 and g.x1 >= x0 then
+   local gballs = g.balls
+   local s_idx = n + 1
+   for j = 1, #gballs do
+    local b = gballs[j]
+    if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
+     n += 1
+     bx[n] = b.x
+     by[n] = b.y
+     kx[n] = b.kx
+     ky[n] = b.ky
+    end
+   end
+   if n >= s_idx then
+    ng += 1
+    gs[ng] = s_idx
+    ge[ng] = n
+    _grp[ng] = g
+   end
+  end
+ end
+
+ if n > 0 or need_pool then
+  _n = n
+  _ng = ng
+  if ng <= 1 then
+   _use_grp = false
+  else
+   local all_one, all_zero, last_s, pm = true, true, 0, 0
+   for a = 1, ng - 1 do
+    local st = _grp[a].stick
+    for b = a + 1, ng do
+     local s = (st and st[_grp[b].cluster]) or 0
+     last_s = s
+     if s < 1 then all_one = false end
+     if s > 0 then
+      all_zero = false
+      pm += 1
+      _pa[pm] = a
+      _pb[pm] = b
+      _ps[pm] = s
+     end
+    end
+   end
+   _pm = pm
+   _use_grp = not all_one
+   _blk_mode = all_zero and 0 or (ng == 2 and 1 or 2)
+   _blk_s = last_s
+  end
+  _render_block_8x8(x0, y0, x1, y1)
+ end
+end
+
+-- Renders one horizontal strip [y0, y1] of 8x8 -> 4x4 -> 1x1 blocks for cluster groups.
+function render_metaball_row(y0, y1, groups, pool_cache, pool_baked)
+ local need_pool = not pool_baked and pool_cache != nil and pool_cache.vis_y0 != nil and y1 >= pool_cache.vis_y0
+ local row_groups = _collect_row_groups(y0, y1, groups)
+
+ if #row_groups == 0 and not need_pool then return end
+
+ local bs = cfg.block_size
+ local w = cfg.screen_w - 1
+ _init_render_consts(pool_cache)
 
  for x0 = 0, w, bs do
-  local x1 = min(x0 + bs - 1, w)
-  local n = 0
-  local ng = 0
-
-  for i = 1, rn do
-   local g = row_groups[i]
-   if g.x0 <= x1 and g.x1 >= x0 then
-    local gballs = g.balls
-    local s_idx = n + 1
-    for j = 1, #gballs do
-     local b = gballs[j]
-     if b.w > 0 and b.x0 <= x1 and b.x1 >= x0 and b.y0 <= y1 and b.y1 >= y0 then
-      n += 1
-      bx[n] = b.x
-      by[n] = b.y
-      kx[n] = b.kx
-      ky[n] = b.ky
-     end
-    end
-    if n >= s_idx then
-     ng += 1
-     gs[ng] = s_idx
-     ge[ng] = n
-     _grp[ng] = g
-    end
-   end
-  end
-
-  if n > 0 or need_pool then
-   _n = n
-   _ng = ng
-   if ng <= 1 then
-    _use_grp = false
-   else
-    local all_one, all_zero, last_s, pm = true, true, 0, 0
-    for a = 1, ng - 1 do
-     local st = _grp[a].stick
-     for b = a + 1, ng do
-      local s = (st and st[_grp[b].cluster]) or 0
-      last_s = s
-      if s < 1 then all_one = false end
-      if s > 0 then
-       all_zero = false
-       pm += 1
-       _pa[pm] = a
-       _pb[pm] = b
-       _ps[pm] = s
-      end
-     end
-    end
-    _pm = pm
-    _use_grp = not all_one
-    _blk_mode = all_zero and 0 or (ng == 2 and 1 or 2)
-    _blk_s = last_s
-   end
-   _render_block_8x8(x0, y0, x1, y1)
-  end
+  _render_metaball_block(x0, y0, min(x0 + bs - 1, w), y1, row_groups, need_pool)
  end
 end
 
--- Renders one 8x8 block row into the spritesheet backbuffer, restoring baked pool rows.
-local function _render_backbuffer_row(y0, items, pool_cache, use_baked)
- local y1 = min(y0 + cfg.block_size - 1, cfg.screen_h - 1)
- local row_baked = use_baked and y0 >= mb_pool_y0
- if row_baked then
-  memcpy(cfg.backbuffer_addr + y0 * 64, cfg.pool_buf_addr + (y0 - mb_pool_y0) * 64, (y1 - y0 + 1) * 64)
- else
-  rectfill(0, y0, cfg.screen_w - 1, y1, cfg.bg_col)
- end
- render_metaball_row(y0, y1, items, pool_cache, row_baked)
-end
-
--- Advances the metaball pass row cursor until CPU budget or max_rows is reached; publishes on wrap.
-function step_metaball_pass(max_rows, budget_fn)
+-- Advances the metaball pass 8x8 block cursor until CPU budget or max_blocks is reached; publishes on wrap.
+function step_metaball_pass(max_blocks, budget_fn)
  if mb_pool_cache == nil or not mb_pool_baked then
   mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
   bake_pool_buffer(mb_pool_cache, mb_pool_y0)
  end
- if mb_row_y == 0 or mb_groups == nil then
+ if (mb_row_y == 0 and mb_col_x == 0) or mb_groups == nil then
   mb_groups = build_cluster_groups(clusters)
  end
  local bs = cfg.block_size
+ local w = cfg.screen_w
  local h = cfg.screen_h
- local limit = max_rows or ceil(h / bs)
+ local limit = max_blocks or (ceil(w / bs) * ceil(h / bs))
  local budget = cfg.cpu_budget
  local use_baked = mb_pool_baked and mb_pool_y0 < h
- local rows_done, published = 0, false
+ local blocks_done, published = 0, false
+ _init_render_consts(mb_pool_cache)
  poke(0x5f55, 0x00)
- while rows_done < limit and mb_row_y < h do
-  if rows_done > 0 and (budget_fn and budget_fn() or stat(1)) >= budget then
+ while blocks_done < limit and mb_row_y < h do
+  if blocks_done > 0 and (budget_fn and budget_fn() or stat(1)) >= budget then
    break
   end
-  _render_backbuffer_row(mb_row_y, mb_groups, mb_pool_cache, use_baked)
-  mb_row_y += bs
-  rows_done += 1
+  local y1 = min(mb_row_y + bs - 1, h - 1)
+  if mb_col_x == 0 or mb_row_groups == nil then
+   local row_baked = use_baked and mb_row_y >= mb_pool_y0
+   if row_baked then
+    memcpy(cfg.backbuffer_addr + mb_row_y * 64, cfg.pool_buf_addr + (mb_row_y - mb_pool_y0) * 64, (y1 - mb_row_y + 1) * 64)
+   else
+    rectfill(0, mb_row_y, w - 1, y1, cfg.bg_col)
+   end
+   mb_row_groups = _collect_row_groups(mb_row_y, y1, mb_groups)
+   mb_row_need_pool = not row_baked and mb_pool_cache != nil and mb_pool_cache.vis_y0 != nil and y1 >= mb_pool_cache.vis_y0
+  end
+  if #mb_row_groups > 0 or mb_row_need_pool then
+   _render_metaball_block(
+    mb_col_x, mb_row_y,
+    min(mb_col_x + bs - 1, w - 1), y1,
+    mb_row_groups, mb_row_need_pool
+   )
+  end
+  mb_col_x += bs
+  if mb_col_x >= w then
+   mb_col_x = 0
+   mb_row_y += bs
+   mb_row_groups = nil
+  end
+  blocks_done += 1
  end
  poke(0x5f55, 0x60)
  if mb_row_y >= h then
   memcpy(cfg.display_buf_addr, cfg.backbuffer_addr, cfg.screen_bytes)
   mb_row_y = 0
+  mb_col_x = 0
+  mb_row_groups = nil
   published = true
  end
- return rows_done, published
+ return blocks_done, published
 end
 
 -- Pre-renders frame 0 into the backbuffer and display buffer so startup is tear-free.
 function init_metaball()
  mb_row_y = 0
+ mb_col_x = 0
  mb_groups = nil
+ mb_row_groups = nil
+ mb_row_need_pool = false
  mb_pool_cache, mb_pool_y0 = build_pool_cache(cfg.base_pool)
  bake_pool_buffer(mb_pool_cache, mb_pool_y0)
  step_metaball_pass(nil, function() return 0 end)
 end
 
--- Advances metaball rows within CPU budget in off-screen RAM and blits the completed frame.
-function draw_metaballs_budgeted(max_rows, budget_fn)
- local rows_done, published = step_metaball_pass(max_rows, budget_fn)
+-- Advances metaball blocks within CPU budget in off-screen RAM and blits the completed frame.
+function draw_metaballs_budgeted(max_blocks, budget_fn)
+ local blocks_done, published = step_metaball_pass(max_blocks, budget_fn)
  memcpy(cfg.screen_addr, cfg.display_buf_addr, cfg.screen_bytes)
- return rows_done, published
+ return blocks_done, published
 end
