@@ -122,6 +122,6 @@ cfg = {
  sat_orbit_lerp = 0.08,      -- per-tick lerp rate of orbit_r toward target_orbit_r
 
  -- debug
- debug_default = true,
+ debug_default = false,
  cpu_window_ticks = 90  -- 3-second min/max CPU window at 30fps
 }
