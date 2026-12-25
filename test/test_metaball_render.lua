@@ -126,3 +126,62 @@ run_test("no discontinuity across y=95..96 border between middle and lower secti
  end
  assert_true(transitions <= 1, "no detached green island below y=96 on centerline")
 end)
+
+run_test("adjusting t_rim via debug row invalidates pool cache and rebakes cleanly", function()
+ local saved_rim = cfg.t_rim
+ local saved_row = debug_row
+ init_physics()
+ init_metaball()
+ assert_true(mb_pool_baked, "pool starts baked")
+
+ mb_row_y = 24
+ mb_col_x = 16
+ debug_row = 3
+ adjust_debug_row("lr", 1)
+ assert_near(cfg.t_rim, saved_rim + cfg.thresh_step, 0.0001, "row 3 lr adjusts t_rim")
+ assert_eq(mb_pool_baked, false, "t_rim change invalidates baked pool")
+ assert_eq(mb_row_y, 0, "pass cursor resets to top row")
+ assert_eq(mb_col_x, 0, "pass cursor resets to left column")
+
+ step_metaball_pass(nil, function() return 0 end)
+ assert_true(mb_pool_baked, "step_metaball_pass rebakes pool buffer")
+
+ cfg.t_rim = saved_rim
+ debug_row = saved_row
+ init_metaball()
+end)
+
+run_test("adjusting bbox_mult and cull_mult via debug row 5 invalidates pool cache and rebakes", function()
+ local saved_bbox = cfg.bbox_mult
+ local saved_cull = cfg.cull_mult
+ local saved_row = debug_row
+ init_physics()
+ init_metaball()
+ assert_true(mb_pool_baked, "pool starts baked")
+
+ debug_row = 5
+ mb_row_y = 24
+ mb_col_x = 16
+ adjust_debug_row("lr", 1)
+ assert_near(cfg.bbox_mult, saved_bbox + cfg.mult_step, 0.0001, "row 5 lr adjusts bbox_mult")
+ assert_eq(mb_pool_baked, false, "bbox_mult change invalidates baked pool")
+ assert_eq(mb_row_y, 0, "pass cursor resets after bbox_mult change")
+ assert_eq(mb_col_x, 0, "col cursor resets after bbox_mult change")
+ step_metaball_pass(nil, function() return 0 end)
+ assert_true(mb_pool_baked, "pool rebakes after bbox_mult change")
+
+ mb_row_y = 24
+ mb_col_x = 16
+ adjust_debug_row("ud", 1)
+ assert_near(cfg.cull_mult, saved_cull + cfg.mult_step, 0.0001, "row 5 ud adjusts cull_mult")
+ assert_eq(mb_pool_baked, false, "cull_mult change invalidates baked pool")
+ assert_eq(mb_row_y, 0, "pass cursor resets after cull_mult change")
+ assert_eq(mb_col_x, 0, "col cursor resets after cull_mult change")
+ step_metaball_pass(nil, function() return 0 end)
+ assert_true(mb_pool_baked, "pool rebakes after cull_mult change")
+
+ cfg.bbox_mult = saved_bbox
+ cfg.cull_mult = saved_cull
+ debug_row = saved_row
+ init_metaball()
+end)

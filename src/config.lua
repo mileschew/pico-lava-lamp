@@ -11,6 +11,7 @@ cfg = {
  bbox_col = 1,          -- dark blue for debug bounding boxes
  zone_col = 5,          -- dark grey for debug zone lines
  text_col = 7,          -- white for debug text
+ text_sel_col = 15,     -- peach/color 15 for selected debug row
  sat_debug_col = 8,     -- red 1px satellite markers in debug view
  sat_cd_debug_col = 7, -- blue 1px satellite markers while in transfer cooldown
 
@@ -63,12 +64,24 @@ cfg = {
  t_core = 2.0,         -- inner wax core threshold
  t_solid_4 = 2.12,      -- conservative 4x4 4-corner solid-core threshold
  t_solid_core = 2.25,   -- conservative 8x8 4-corner solid-core threshold
+ thresh_step = 0.02,    -- live debug adjustment step for field thresholds
+ thresh_min = 0,        -- lower clamp bound for field thresholds
+ thresh_max = 5,        -- upper clamp bound for field thresholds
  bbox_mult = 2.0,       -- influence reach multiplier on rx/ry for compact support
  cull_mult = 1.6,       -- tighter culling window multiplier on rx/ry (<= bbox_mult)
+ mult_step = 0.05,      -- live debug step for bbox_mult / cull_mult
+ mult_min = 1.1,        -- keep strictly > 1.0 to avoid field_weight() singularity
+ mult_max = 4,          -- upper clamp bound for reach multipliers
  stick_merge_in = 1.12,  -- (r1 + r2) multiplier where touching clusters begin fusing
  stick_merge_out = 1.55, -- (r1 + r2) multiplier where separated clusters reset to max
+ stick_merge_step = 0.02, -- live debug step for stick merge distances
+ stick_merge_min = 0,     -- lower clamp bound for stick merge distances
+ stick_merge_max = 3,     -- upper clamp bound for stick merge distances
  stick_ramp_rate = 0.12, -- per-tick ramp from 0 -> 1 while fusing (~8 ticks)
  stick_unmerge_rate = 0.08, -- per-tick ramp from 1 -> 0 when separating past stick_merge_out
+ stick_rate_step = 0.01,    -- live debug step for stick ramp/unmerge rates
+ stick_rate_min = 0.01,     -- floor prevents permanently locked clusters
+ stick_rate_max = 1,        -- upper clamp bound for per-tick stick rates
  base_pool = {
   {x = 14, y = 129, rx = 24, ry = 10},
   {x = 46, y = 128, rx = 26, ry = 11},
